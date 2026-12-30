@@ -127,17 +127,28 @@ ApplicationController::ModeChange ApplicationController::selectMode(MeasurementM
     return ModeChange::Selected;
 }
 bool ApplicationController::setParallel(bool enabled, uint32_t now) {
-    if (data_.parallel() == enabled) return true;
-#if defined(OPENOSC_LITE)
-    if (autoBusy()) return false;
-#else
-    if (autoBusy() || bodeOwns()) return false;
-#endif
+    // Reloading settings can leave Restore last out of step with the running instruments.
+    const bool switching = data_.parallel() != enabled;
     const auto previous = data_.measurementMode();
     const bool meterWasEnabled = data_.meterEnabled();
-    if (!data_.setParallel(enabled, state_.mode)) return false;
-    if (!meterWasEnabled) meterRestore_.arm(selectSavedMeterFunction());
-    else if (!data_.meterEnabled()) meterRestore_.cancel();
+    if (switching) {
+#if defined(OPENOSC_LITE)
+        if (autoBusy()) return false;
+#else
+        if (autoBusy() || bodeOwns()) return false;
+#endif
+        if (!data_.setParallel(enabled, state_.mode)) return false;
+    }
+    // A refused change, a transient hardware stop or a shutdown must never replace the saved choice.
+    const bool remembered = prefs_.rememberParallel(enabled);
+    if (remembered) changed(now);
+    if ((switching || remembered) && uiReady_ && panel_ == Panel::Analyze) showScopeMenu();
+    if (!switching) return true;
+    if (!meterWasEnabled) {
+        const bool requested = selectSavedMeterFunction();
+        meterRestore_.arm(requested);
+        if (!requested && uiReady_) view_.notify(Tooltip::Critical, tr(TextId::MsgDmmFunctionSelectionFailed), now);
+    } else if (!data_.meterEnabled()) meterRestore_.cancel();
     if (previous != data_.measurementMode() && usb_) usb_->profileChanged(now);
     dataRefresh_ = true;
     return true;

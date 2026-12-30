@@ -70,6 +70,7 @@ struct MeterContext {
     // reading then stands under them.
     const char *pluginDigits = nullptr, *pluginUnit = "";
 #endif
+    dmm::HoldProgress holdProgress{};
     unsigned dbmOhms = dmm::DbmReference::Default; // What an AC voltage's dBm is referred to (GitHub #747).
 #endif
 };

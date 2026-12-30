@@ -461,6 +461,15 @@ by default and turns off again with `SYST:PAR OFF`. `SYST:PAR?` reads `1` or `0`
 that cannot take the change answers `-221` and keeps its state. Turning it off while it is
 already off is always accepted.
 
+On the device, **Analyze → Scope+DMM → DMM overlay** controls the same
+state as `SYST:PAR`. The overlay shows the DMM reading on the scope plot.
+With **At startup → Restore last**, the last successful setting from either
+the device or SCPI is restored at power-up. An explicit `SYST:PAR ON` or
+`SYST:PAR OFF` also updates the saved choice after a settings reload, even
+when the live state already matches. The default **Off** starts with
+parallel mode disabled. The saved [overlay position, text size, digit limit and status bar](MENU_SHORTCUTS.md#scopedmm)
+are independent of this choice.
+
 | Commands | Off | On |
 | --- | --- | --- |
 | Scope commands (`TIM:`, `TRIG:`, `CHAN<n>:`, `ACQ:`, `WAV:`, `RUN`, `STOP`, `SING`, ...) | Scope profile only | Either profile |

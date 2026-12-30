@@ -54,6 +54,16 @@ struct HoldSettings {
     }
 };
 #if !defined(OPENOSC_LITE)
+// The fraction still needed for capture, independent of whether an earlier snapshot
+// is on screen. A completed Auto capture remains armed for a new plateau.
+struct HoldProgress {
+    uint8_t remainingPercent = 0;
+    bool autoHeld = false;
+    bool operator==(const HoldProgress &b) const {
+        return remainingPercent == b.remainingPercent && autoHeld == b.autoHeld;
+    }
+};
+
 // The capture side of Delayed/Stable/Auto, apart from the manual HOLD and the DMM's own (packetHold).
 // Fed with every decoded packet (observe, before Session's HOLD stop: it never freezes with the
 // display) and serviced periodically (the countdown, freshness). No heap, no wait. The plateau is a
@@ -84,6 +94,7 @@ public:
     const Result *captured() const { return captured_ ? &snapshot_ : nullptr; }
     uint32_t captures() const { return captures_; } // Every capture since boot (SYST:DMM:HOLD:STAT?).
     uint32_t remainingMs(uint64_t nowUs) const;     // Delay: left of the countdown.
+    HoldProgress progress(uint64_t nowUs) const;
     // The state pill's word: "DELAY 5", "WAIT", "HOLD", "A-WAIT", "A-HOLD"; empty when idle.
     void indicator(uint64_t nowUs, char *output, size_t capacity) const;
 
@@ -100,7 +111,7 @@ private:
     // cannot be one.
     static bool sample(const Result &result, bool relative, Signature &signature, int64_t &counts, double &quantum);
     void push(const Signature &signature, int64_t counts, uint64_t timeUs);
-    bool stable() const; // The window ending at the newest reading is a plateau.
+    uint8_t stability() const; // 100 only for a qualifying plateau ending at the newest reading.
     bool departed(const Result &result, double quantum) const; // Auto: left the snapshot.
     void capture(const Result &result, const Signature &signature, double quantum);
     void drop(); // The snapshot no longer belongs to the measurement shown.
@@ -114,6 +125,7 @@ private:
     uint64_t armedUs_ = 0, lastUs_ = 0;
     uint32_t lastSequence_ = 0, captures_ = 0;
     bool captured_ = false;
+    uint8_t settled_ = 0; // Cached when a packet arrives. Meaningful only with two or more points.
 };
 #endif
 } // namespace openosc::dmm

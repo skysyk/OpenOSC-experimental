@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include "openosc/acquisition/spectrum.hpp"
+#include "openosc/measurement/dmm/resolution.hpp"
 
 namespace openosc::plot {
 #if defined(OPENOSC_LITE)
@@ -16,6 +17,7 @@ constexpr uint16_t InfinitePersistence=65535;
 enum class Mode : uint8_t { Time, XY, Spectrum, SpectrumOverlay, Waterfall, Eye };
 enum class Style : uint8_t { Vectors, Points, Envelope };
 enum class Grid : uint8_t { Full, Major, Axes, None };
+enum class DmmCorner : uint8_t { TopLeft, TopRight, BottomLeft, BottomRight, Count };
 enum class DelayLabel : uint8_t { Off, Auto, Always, Count };
 // MATH (docs/SCOPE_MATH.md): CH1 with CH2 (sum, difference, product, quotient), or one input (Options::mathInput)
 // integrated, differentiated, filtered (low-pass, high-pass at Options::mathCutoff), cleared of mains hum
@@ -256,9 +258,20 @@ struct Options {
     // The time/div a held record is shown at: the next capture's, chosen in HOLD (issue #7), so the
     // held view shows what RUN will use. 0: the record's own. View only, never the record's metadata.
     uint64_t heldTimebaseNs = 0;
-    bool centerHeldTrigger = false; // View-only override of a held record's original pretrigger.
+    // Share a byte so that the overlay position fits the existing SRAM4 theme slots.
+    // MAX preserves the original precision on both the 25000 and 66000 count meters.
+    static constexpr unsigned MinDmmDigits = 3, MaxDmmDigits = dmm::Resolution::MaxDigits;
+    constexpr Options() : centerHeldTrigger(false), squareGrid(false), dmmSmall(false), dmmAlignRight(true),
+                          dmmStatusBar(true),
+                          dmmDigits(MaxDmmDigits) {}
+    bool centerHeldTrigger : 1; // View-only override of a held record's original pretrigger.
     // Square divisions, 10 x 6 at whole pixels (centred in the plot). False keeps the 10 x 8 grid.
-    bool squareGrid = false;
+    bool squareGrid : 1;
+    bool dmmSmall : 1;
+    bool dmmAlignRight : 1;
+    bool dmmStatusBar : 1;
+    uint8_t dmmDigits : 3;
+    DmmCorner dmmCorner = DmmCorner::TopRight;
     CounterOptions counter;
     MathView mathView;
     // The eye diagram's settings, unpacked (invalid bytes read as the defaults; valid() refuses them).

@@ -37,6 +37,7 @@ constexpr const char *couplings[] = {"dc", "ac"}, *edges[] = {"rising", "falling
 constexpr const char *probeKinds[] = {"voltage", "current"};
 static_assert(sizeof probeKinds / sizeof *probeKinds == unsigned(scope::ProbeKind::Count), "a key per probe type");
 #endif
+constexpr const char *parallelStartups[] = {"off", "restore_off", "restore_on"};
 constexpr const char *triggerModes[] = {"auto", "normal", "single"};
 #if defined(OPENOSC_LITE)
 constexpr const char *triggerTypes[] = {"edge", "width", "runt", "transition"};
@@ -657,6 +658,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
     arrangement(meter, "arrangement_analog", output.meter.analogArrangement);
     arrangement(scope, "arrangement", s.arrangement);
 #endif
+    if (!choice(scope, "dmm_startup", output.parallelStartup, parallelStartups)) return false;
     if (scope["appearance"].is<JsonObjectConst>()) ScopeAppearanceJson::parse(scope["appearance"].as<JsonObjectConst>(), s.appearance);
 #if !defined(OPENOSC_LITE)
     if (scope["decoder"].is<JsonObjectConst>()) decoder(scope["decoder"].as<JsonObjectConst>(), s.decoder);
@@ -742,6 +744,8 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
 }
 void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preferences &values, bool packed) {
     const auto &s = values.scope;
+    if (values.parallelStartup != Preferences::ParallelStartup::Off)
+        scope["dmm_startup"] = parallelStartups[unsigned(values.parallelStartup)];
     scope["record_points"] = s.recordPoints;
 #ifdef OPENOSC_GD32H737
     scope["run_mode_gd32"] = s.runMode;

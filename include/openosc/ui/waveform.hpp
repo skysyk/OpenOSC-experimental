@@ -4,6 +4,7 @@
 #include "openosc/settings/theme.hpp"
 #include "openosc/ui/scope/painter.hpp"
 #include "openosc/ui/scope/column_cache.hpp"
+#include "openosc/ui/scope/dmm_overlay.hpp"
 
 namespace openosc {
 class WaveformWidget {
@@ -61,6 +62,10 @@ public:
     void triggerFocus(bool focused);
     // The GEN or Zoom & Pan note. FFT views keep their headings clear of it.
     void note(const char *text, uint32_t color);
+    // A plot annotation, independent of modal panels and the scope's HOLD.
+    void dmm(const plot::DmmReadout &reading);
+    void hideDmm();
+    const plot::DmmOverlay &dmm() const { return dmm_; }
     int noteRoom() const; // Text width, excluding padding.
     // The frequency counter overlay in the top left corner; empty hides it.
     void counter(const char *text, uint32_t color);
@@ -90,12 +95,14 @@ private:
     static void geometry(lv_event_t *event);
     void placeLabels();
     void sizeNote();
+    void placeDmm();
     void triggerMark(plot::TriggerMark mark); // Repaints the right margin when it changes.
 #if !defined(OPENOSC_LITE)
     // A waterfall's new rows and its sweep marker alone (GitHub #571); false: repaint everything.
     bool invalidateRows(const plot::WaterfallHistory::Change &change);
 #endif
     lv_obj_t *object_ = nullptr, *note_ = nullptr, *counter_ = nullptr;
+    plot::DmmOverlay dmm_;
     plot::Model model_;
     plot::Palette palette_;
     uint32_t fadeAt_ = 0, frozenAt_ = 0, pulseAt_ = 0;

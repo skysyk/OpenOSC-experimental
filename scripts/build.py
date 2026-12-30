@@ -143,7 +143,8 @@ if image_kind == "application":
     env.BoardConfig().update("upload.maximum_size", board.max_payload)
     env.Append(LINKFLAGS=[f"-Wl,--defsym=__openosc_flash_end=0x{board.flash_end:08X}"])
     env.Append(LIBS=["m"])
-    version = (root / "VERSION").read_text().strip()
+    import firmware_version  # noqa: E402
+    version = firmware_version.application_version(root)
     env.Append(CPPDEFINES=[("OPENOSC_VERSION", '\\"' + version + '\\"')])
 
     def package_application(source, target, env):

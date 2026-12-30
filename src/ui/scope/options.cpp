@@ -14,7 +14,8 @@ bool Options::valid() const {
         math >= Math::Count || mathInput > 1 || mathCutoff() >= MathFilter::CutoffCount || mathPoints() >= MathFilter::PointsCount ||
         !spectrum.valid() || !counter.valid() ||
 #endif
-        unsigned(reduction)>2 || unsigned(interpolation)>2 || delayLabel >= DelayLabel::Count || !zoom || !zoomOut ||
+        unsigned(reduction)>2 || unsigned(interpolation)>2 || delayLabel >= DelayLabel::Count || dmmCorner >= DmmCorner::Count ||
+        dmmDigits < MinDmmDigits || dmmDigits > MaxDmmDigits || !zoom || !zoomOut ||
         zoom > MaximumZoom || panPpb < -PanFull || panPpb > PanFull ||
         (persistenceMs > 10000 && persistenceMs!=InfinitePersistence) ||
         !averaging || averaging > 64 || (averaging & (averaging - 1)) || gridBrightness > Brightness::Full ||

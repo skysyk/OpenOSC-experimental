@@ -140,21 +140,6 @@ void MeterSummary::flowMeta() {
     }
 #endif
 }
-namespace {
-// "250 Ω", "2.5 kΩ", "60 µF": the reading's unit signs, spaced from the number.
-void spaced(double value, Quantity quantity, char *output, size_t capacity) {
-    static constexpr const char *units[] = {"", "V", "A", "\xce\xa9", "F", "Hz"};
-    char text[32];
-    if (!plot::Format::quantity(value, "", text, sizeof text, 6)) { std::snprintf(output, capacity, "----"); return; }
-    size_t n = std::strlen(text);
-    char prefix[3] = "";
-    if (n && std::strchr("pnumkMG", text[n - 1])) {
-        if (text[--n] == 'u') std::snprintf(prefix, sizeof prefix, "\xc2\xb5");
-        else prefix[0] = text[n];
-    }
-    std::snprintf(output, capacity, "%.*s %s%s", int(n), text, prefix, units[unsigned(quantity)]);
-}
-} // namespace
 // In the reading's display units (MeterText::unit: kΩ, µF), as the reading's own unit label. A
 // resistance or capacitance in the prefix of its own magnitude at the quantum of its readings
 // (dmm::DisplayPrefix, Statistics' exponents; GitHub #168), as the main digits are. The number and
@@ -296,7 +281,7 @@ void MeterSummary::update(const dmm::Result &result, const dmm::Statistics *stat
             Statistic shown;
             statisticText(reference, result.primary.quantity, shown);
             std::snprintf(value, sizeof value, "%s%s", shown.number, shown.unit);
-        } else spaced(reference, result.primary.quantity, value, sizeof value);
+        } else MeterText::spaced(reference, result.primary.quantity, value, sizeof value);
         i18n::format<TextId::MeterRelativeReference>(text, sizeof text, value); changed |= Elements::setText(relative_, text);
     } else changed |= Elements::setText(relative_, peerRelative ? tr(TextId::MeterRelativeController) : "");
     // The range stays under REL: the reference has its own line.
@@ -309,7 +294,7 @@ void MeterSummary::update(const dmm::Result &result, const dmm::Statistics *stat
     if (temperature) changed |= Elements::setText(reference_, tr(TextId::Temperature));
     else if (const double fullScale = dmm::Ranges::fullScale(rangeReading); fullScale > 0) {
         char value[32];
-        spaced(fullScale, rangeReading.primary.quantity, value, sizeof value);
+        MeterText::spaced(fullScale, rangeReading.primary.quantity, value, sizeof value);
         changed |= Elements::setText(reference_, value); // "6.6 V" after AUTO / MANUAL.
     } else changed |= Elements::setText(reference_, "");
     changed |= Elements::setText(range_, temperature ? "" : tr(rangeReading.range == dmm::RangeMode::Auto ? TextId::RangeAuto

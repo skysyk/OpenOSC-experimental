@@ -23,6 +23,46 @@ const dmm::Result &visibleReading(const dmm::Result &reading, dmm::Function sele
     return selecting != dmm::Function::Unknown ? none : reading;
 }
 } // namespace
+// Run on the Scope display cadence, even without a new capture (STOP, Single or Normal waiting).
+// MODE always requests a full refresh, so the two screens can share their last displayed DMM state.
+void ApplicationController::refreshScopeMeter() {
+    auto &widget = view_.waveform();
+    if (!data_.parallel()) {
+        widget.hideDmm();
+        return;
+    }
+    const auto &meter = data_.meter();
+    const auto selecting = meterSelecting();
+    const auto &reading = visibleReading(meter.displayed(), selecting);
+    const auto nowUs = data_.nowUs();
+    const auto status = meter.status(nowUs, 2000000);
+    // The countdown changes even when the digits are frozen on the previous Auto snapshot.
+#if !defined(OPENOSC_LITE)
+    const auto progress = meter.held() ? dmm::HoldProgress{} : meter.holdCycle().progress(nowUs);
+    const bool progressChanged = !(progress == widget.dmm().reading().holdProgress);
+#else
+    const bool progressChanged = false;
+#endif
+    const bool warning = meterWarning_.update(prefs_.meter.voltageWarning, meter.latest());
+    if (!dataRefresh_ && !progressChanged && widget.dmm().visible() && lastMeterSequence_ == reading.sequence && lastMeterSelecting_ == selecting &&
+        lastMeterHold_ == meter.holding() && lastMeterStatus_ == status && lastMeterWarning_ == warning) return;
+    ui::MeterContext context;
+    context.selecting = selecting;
+    context.relative = &meter.relative();
+    context.voltageWarning = warning;
+    context.warningColor = prefs_.meter.voltageWarningColor;
+#if !defined(OPENOSC_LITE)
+    context.holdProgress = progress;
+    context.currentLoop = meter.currentLoop();
+    context.loopSettings = prefs_.meter.currentLoop;
+#endif
+    view_.scopeMeter(reading, meter.holding(), status, context);
+    lastMeterSequence_ = reading.sequence;
+    lastMeterSelecting_ = selecting;
+    lastMeterHold_ = meter.holding();
+    lastMeterStatus_ = status;
+    lastMeterWarning_ = warning;
+}
 // The function a running selection awaits, unless a HOLD keeps a reading.
 dmm::Function ApplicationController::meterSelecting() const {
     const auto &meter = data_.meter();
@@ -464,6 +504,7 @@ void ApplicationController::displayData(uint32_t now) {
         if (PluginDisplay::instance().scope(view_, data_.scopeHeld(), now) && (panel_ == Panel::Measurements || panel_ == Panel::Display))
             showScopeMenu();
 #endif
+        refreshScopeMeter();
         // While the projection is kept the store may hold a newer record: no Record job starts on it.
         readouts_.service(data_, view_, plot::CounterEstimate::selection(state_.scope.measurements, view_.waveform().options().counter), now, !keep);
     } else if (state_.mode == MeasurementMode::Multimeter) {

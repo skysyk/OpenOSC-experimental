@@ -84,7 +84,8 @@ bool ApplicationController::popScopeReturn() {
 bool ApplicationController::showScopeMenu() {
     switch (panel_) {
     case Panel::Analyze: {
-        Actions actions(view_.waveform().options());
+        Actions actions(view_.waveform().options(), data_.parallel(), prefs_.parallelStartup != Preferences::ParallelStartup::Off,
+                        prefs_.parallelStartup == Preferences::ParallelStartup::RestoreOn);
         view_.properties(ui::AnalyzeMenu(actions, AnalyzePage(scopePage_)), navigator_);
         return true;
     }
@@ -319,10 +320,33 @@ void ApplicationController::analyzeKeys(uint32_t keys, uint32_t now) {
     using Outcome = ui::PropertyNavigator::Outcome;
     if (scopeMenuKeys(keys, now)) return; // F1 Measure, F2 Cursors.
     const auto &shown = view_.waveform().options();
-    Actions actions(shown);
+    using Startup = Preferences::ParallelStartup;
+    Actions actions(shown, data_.parallel(), prefs_.parallelStartup != Startup::Off, prefs_.parallelStartup == Startup::RestoreOn);
     ui::AnalyzeMenu menu(actions, AnalyzePage(scopePage_));
     const auto outcome = navigator_.keys(keys, menu);
     if (outcome == Outcome::Back) { backPanel(); return; }
+    if (outcome == Outcome::Changed && menu.page() == AnalyzePage::ScopeDmm) {
+        const auto action = menu.map(navigator_.row());
+        const auto choice = actions.option(action);
+        if (action == Actions::Overlay) {
+            if (setParallel(choice, now)) return; // The shared SCPI and key path refreshes this menu.
+            view_.notify(Tooltip::Unavailable, tr(TextId::ScopeDmmUnavailable), now);
+        } else if (action == Actions::Corner || action == Actions::TextSize || action == Actions::TextAlign ||
+                   action == Actions::DigitLimit || action == Actions::StatusBar) {
+            auto options = shown;
+            if (action == Actions::Corner) options.dmmCorner = plot::DmmCorner(choice);
+            if (action == Actions::TextSize) options.dmmSmall = choice;
+            if (action == Actions::TextAlign) options.dmmAlignRight = choice;
+            if (action == Actions::DigitLimit) options.dmmDigits = actions.digitLimit();
+            if (action == Actions::StatusBar) options.dmmStatusBar = choice;
+            if (view_.waveform().configure(options)) queuePlotSave(now);
+        } else if (action == Actions::Startup) {
+            prefs_.parallelStartup = choice ? (data_.parallel() ? Startup::RestoreOn : Startup::RestoreOff) : Startup::Off;
+            changed(now);
+        }
+        showScopeMenu();
+        return;
+    }
     if (outcome == Outcome::Changed) { // The cursor lines, taken at once.
         auto cursors = shown.cursors;
         cursors.time = actions.cursors().time; cursors.voltage = actions.cursors().voltage;

@@ -3,6 +3,9 @@
 #include "openosc/settings/preferences_json.hpp"
 #include "openosc/settings/plot_json.hpp"
 #include "openosc/settings/setting_paths.hpp"
+#include "openosc/platform/input.hpp"
+#include "openosc/ui/editors/property_navigator.hpp"
+#include "openosc/ui/editors/scope_actions.hpp"
 #include <cstdlib>
 #include <initializer_list>
 #include <cstring>
@@ -249,6 +252,127 @@ void test_midi_decoder_round_trip() {
     assertKept(read);
 }
 
+void test_scope_dmm_startup_and_corners() {
+    using Startup = Preferences::ParallelStartup;
+    auto prefs = changed();
+    TEST_ASSERT_FALSE(prefs.rememberParallel(true));
+    TEST_ASSERT_TRUE(encode(prefs).find("dmm_startup") == std::string::npos);
+    TEST_ASSERT_TRUE(parse(encode(prefs)).parallelStartup == Startup::Off);
+    prefs.parallelStartup = Startup::RestoreOff;
+    for (bool on : {true, false}) {
+        TEST_ASSERT_TRUE(prefs.rememberParallel(on));
+        TEST_ASSERT_FALSE(prefs.rememberParallel(on));
+        const auto read = parse(encode(prefs));
+        assertKept(read);
+        TEST_ASSERT_TRUE(read.parallelStartup == (on ? Startup::RestoreOn : Startup::RestoreOff));
+        TEST_ASSERT_EQUAL_UINT(2, read.meterFunction);
+    }
+    const auto invalid = replaced(encode(prefs), "restore_off", "invalid");
+    TEST_ASSERT_FALSE(PreferencesJson::parse(invalid.data(), invalid.size(), prefs));
+
+    StaticJsonDocument<16384> doc;
+    plot::Options loaded;
+    for (unsigned i = 0; i < unsigned(plot::DmmCorner::Count); ++i) {
+        plot::Options saved;
+        saved.dmmCorner = plot::DmmCorner(i);
+        saved.squareGrid = i % 2;
+        saved.dmmDigits = 3 + i % 3;
+        saved.dmmSmall = i & 1;
+        saved.dmmAlignRight = i == 1 || i == 2;
+        saved.dmmStatusBar = i & 2;
+        PlotJson::encode(doc.to<JsonObject>(), saved);
+        TEST_ASSERT_TRUE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+        TEST_ASSERT_EQUAL_UINT(saved.dmmDigits, loaded.dmmDigits);
+        TEST_ASSERT_EQUAL(saved.dmmDigits != plot::Options::MaxDmmDigits, doc.containsKey("dmm_digits"));
+        TEST_ASSERT_TRUE(saved.dmmCorner == loaded.dmmCorner && saved.squareGrid == loaded.squareGrid);
+        TEST_ASSERT_EQUAL(!saved.dmmAlignRight, doc.containsKey("dmm_align_right"));
+        TEST_ASSERT_TRUE(saved.dmmAlignRight == loaded.dmmAlignRight);
+        TEST_ASSERT_TRUE(saved.dmmSmall == loaded.dmmSmall && saved.dmmStatusBar == loaded.dmmStatusBar);
+    }
+    for (const char *key : {"dmm_small", "dmm_align_right", "dmm_status_bar"}) {
+        doc.to<JsonObject>()[key] = "true";
+        TEST_ASSERT_FALSE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    }
+    for (int bad : {-1, 0, 2, 6, 11}) {
+        doc.to<JsonObject>()["dmm_digits"] = bad;
+        TEST_ASSERT_FALSE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    }
+    doc.to<JsonObject>()["dmm_digits"] = "3";
+    TEST_ASSERT_FALSE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    doc.to<JsonObject>()["dmm_corner"] = "middle";
+    TEST_ASSERT_FALSE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    doc.to<JsonObject>();
+    loaded.dmmDigits = 3;
+    loaded.dmmSmall = true;
+    loaded.dmmAlignRight = false;
+    loaded.dmmStatusBar = false;
+    TEST_ASSERT_TRUE(PlotJson::parse(doc.as<JsonObjectConst>(), loaded));
+    TEST_ASSERT_EQUAL_UINT(dmm::Resolution::MaxDigits, loaded.dmmDigits);
+    TEST_ASSERT_TRUE(!loaded.dmmSmall && loaded.dmmAlignRight && loaded.dmmStatusBar);
+    TEST_ASSERT_TRUE(loaded.dmmCorner == plot::DmmCorner::TopRight);
+}
+
+void test_scope_dmm_restore_after_reload() {
+    using Startup = Preferences::ParallelStartup;
+    for (bool live : {false, true}) {
+        auto saved = changed();
+        saved.parallelStartup = live ? Startup::RestoreOff : Startup::RestoreOn;
+        auto reloaded = parse(encode(saved));
+        // Explicit SYST:PAR with the current state must update the next boot exactly once.
+        TEST_ASSERT_TRUE(reloaded.rememberParallel(live));
+        TEST_ASSERT_FALSE(reloaded.rememberParallel(live));
+        TEST_ASSERT_TRUE(parse(encode(reloaded)).parallelStartup == (live ? Startup::RestoreOn : Startup::RestoreOff));
+    }
+}
+void test_scope_dmm_navigation() {
+    using Action = ui::ScopeActions;
+    using Menu = ui::AnalyzeMenu;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    Action actions;
+    Menu root(actions, Menu::Page::Root);
+    Menu page(actions, Menu::Page::ScopeDmm);
+    ui::PropertyNavigator nav;
+    nav.reset(Menu::parent(page.page()));
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Menu, root) == Outcome::Open);
+    TEST_ASSERT_TRUE(Menu::opens(root.map(nav.row())) == page.page());
+    nav.reset();
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Menu, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(1, actions.option(Action::Overlay));
+    nav.keys(Keypad::Down, page);
+    nav.keys(Keypad::Menu, page);
+    nav.keys(Keypad::Down, page);
+    nav.keys(Keypad::F4, page);
+    TEST_ASSERT_EQUAL_UINT(unsigned(plot::DmmCorner::TopRight), actions.option(Action::Corner));
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Right, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(unsigned(plot::DmmCorner::BottomLeft), actions.option(Action::Corner));
+    nav.keys(Keypad::Down, page);
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Right, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(1, actions.option(Action::TextSize));
+    nav.keys(Keypad::Down, page);
+    TEST_ASSERT_EQUAL_UINT(Action::TextAlign, page.map(nav.row()));
+    TEST_ASSERT_EQUAL_UINT(1, actions.option(Action::TextAlign));
+    nav.keys(Keypad::Menu, page);
+    nav.keys(Keypad::Up, page);
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Menu, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(0, actions.option(Action::TextAlign));
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Right, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(1, actions.option(Action::TextAlign));
+    nav.keys(Keypad::Down, page);
+    TEST_ASSERT_EQUAL_UINT(dmm::Resolution::MaxDigits, actions.digitLimit());
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Right, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(4, actions.digitLimit());
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Right, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(3, actions.digitLimit());
+    nav.keys(Keypad::Down, page);
+    TEST_ASSERT_EQUAL_UINT(1, actions.option(Action::StatusBar));
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Menu, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(0, actions.option(Action::StatusBar));
+    nav.keys(Keypad::Down, page);
+    TEST_ASSERT_TRUE(nav.keys(Keypad::Right, page) == Outcome::Changed);
+    TEST_ASSERT_EQUAL_UINT(1, actions.option(Action::Startup));
+    TEST_ASSERT_TRUE(nav.keys(Keypad::F4, page) == Outcome::Back);
+}
+
 void test_math_settings_round_trip() {
     StaticJsonDocument<16384> doc;
     for (unsigned op = 0; op < unsigned(plot::Math::Count); ++op) {
@@ -320,6 +444,9 @@ int main() {
     RUN_TEST(test_wrong_type_still_refuses_the_file);
     RUN_TEST(test_two_line_decoder_round_trip);
     RUN_TEST(test_midi_decoder_round_trip);
+    RUN_TEST(test_scope_dmm_startup_and_corners);
+    RUN_TEST(test_scope_dmm_restore_after_reload);
+    RUN_TEST(test_scope_dmm_navigation);
     RUN_TEST(test_math_settings_round_trip);
     return UNITY_END();
 }

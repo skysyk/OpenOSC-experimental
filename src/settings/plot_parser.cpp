@@ -68,7 +68,10 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
     o.showGeneratorDetails = true; // Older plots and the default omit this field.
     o.delayLabel = plot::DelayLabel::Auto;
     o.triggerLinesOnFocus = false; // Older themes always draw the trigger lines.
-    o.squareGrid = false;        // GitHub #223: written only when on; a plot without it has the 10 x 8 grid.
+    o.dmmCorner = plot::DmmCorner::TopRight;
+    uint8_t dmmDigits = plot::Options::MaxDmmDigits;
+    bool dmmSmall = false, dmmAlignRight = true, dmmStatusBar = true;
+    bool squareGrid = false;        // GitHub #223: written only when on; a plot without it has the 10 x 8 grid.
     o.counter.decimals = plot::CounterOptions::AutoDecimals; // GitHub #229: written only when not Auto.
 #if !defined(OPENOSC_LITE)
     for (auto &c : o.channels) c.densityDuration = 0; // Older plots use Auto.
@@ -97,8 +100,17 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
         !flag(object, "peak_hold", o.peakHold) || !flag(object, "show_scale", o.showScale) ||
         !integer(object, "grid_brightness", o.gridBrightness) || // GitHub #86: absent in older themes (100).
         !flag(object, "show_generator_details", o.showGeneratorDetails) ||
-        !flag(object, "square_grid", o.squareGrid))
+        !choice(object, "dmm_corner", o.dmmCorner, DmmCorners) ||
+        !integer(object, "dmm_digits", dmmDigits) || dmmDigits > plot::Options::MaxDmmDigits ||
+        !flag(object, "dmm_small", dmmSmall) || !flag(object, "dmm_align_right", dmmAlignRight) ||
+        !flag(object, "dmm_status_bar", dmmStatusBar) ||
+        !flag(object, "square_grid", squareGrid))
         return false;
+    o.squareGrid = squareGrid;
+    o.dmmDigits = dmmDigits;
+    o.dmmSmall = dmmSmall;
+    o.dmmAlignRight = dmmAlignRight;
+    o.dmmStatusBar = dmmStatusBar;
     o.mathView = {};
     if (object.containsKey("math_view")) {
         if (!object["math_view"].is<JsonObjectConst>()) return false;

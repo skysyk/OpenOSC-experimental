@@ -97,7 +97,7 @@ public:
     // is on, SYST:MODE changes only the screen and the engine keeps the profile it had when it went on.
     // The setter answers false when it is not taken (no support, busy): -221, nothing changes.
     virtual bool parallel() const { return false; }
-    virtual bool parallel(bool) { return false; }
+    virtual bool parallel(bool enabled) { return enabled == parallel(); }
     virtual const ScopeRequest &scopeRequest() const = 0;
     virtual const scope::FrameMetadata *configuration() const = 0;
     virtual bool configureScope(const ScopeRequest &) = 0;

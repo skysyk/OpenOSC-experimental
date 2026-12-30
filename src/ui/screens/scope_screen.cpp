@@ -5,6 +5,9 @@
 #include "openosc/ui/scope/display_scale.hpp"
 #include "openosc/ui/scope/view_zoom.hpp"
 #include "openosc/acquisition/readouts.hpp"
+#include "openosc/ui/format/meter.hpp"
+#include "openosc/measurement/dmm/ranges.hpp"
+#include "openosc/ui/screens/meter_context.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -52,6 +55,70 @@ void ScopeScreen::context(unsigned channel, plot::Focus focus, bool panReverse, 
 void ScopeScreen::select(unsigned channel) {
     channel_ = channel < 2 ? channel : 0;
     host_.waveform().frontChannel(mathSelected_ ? plot::MathView::TraceIndex : channel_);
+}
+namespace {
+const char *overlayMode(const dmm::Result &reading) {
+    if (reading.primary.quantity == Quantity::Temperature) return "TEMP";
+    switch (reading.kind) {
+    case dmm::Kind::Dc: return "DC";
+    case dmm::Kind::Ac: return dmm::Functions::vfc(reading) ? "AC VFC" : "AC";
+    case dmm::Kind::Resistance: return "RES";
+    case dmm::Kind::Capacitance: return "CAP";
+    case dmm::Kind::Continuity: return "CONT";
+    case dmm::Kind::Diode: case dmm::Kind::DiodeWithBeeper: return "DIODE";
+    default: return "";
+    }
+}
+} // namespace
+// The held packet owns its digits and range. The voltage warning follows the live input.
+void ScopeScreen::meter(const dmm::Result &reading, bool held, DataStatus status, const MeterContext &context) {
+    plot::DmmReadout out;
+    out.held = held;
+#if !defined(OPENOSC_LITE)
+    out.holdProgress = context.holdProgress;
+#endif
+    out.warning = context.voltageWarning;
+    out.color = out.warning ? ColorValue::named(context.warningColor).resolve(0xffca42) : 0xf5f9ff;
+    const bool link = status == DataStatus::Stale || status == DataStatus::NoData;
+    const bool selecting = context.selecting != dmm::Function::Unknown;
+    if (selecting || (link && !held)) {
+        std::snprintf(out.digits, sizeof out.digits, "%s", selecting ? "---" : MeterText::caption(status));
+        host_.waveform().dmm(out);
+        return;
+    }
+    if (link) std::snprintf(out.link, sizeof out.link, "%s", MeterText::caption(status));
+    out.mode = overlayMode(reading);
+    out.symbol = FunctionSymbols::of(dmm::Functions::reported(reading), reading.kind == dmm::Kind::DiodeWithBeeper);
+    const bool relative = context.relative && context.relative->matches(reading);
+    out.relative = relative || reading.peerRelative;
+    if (reading.primary.quantity != Quantity::Temperature) {
+        out.ranging = reading.range == dmm::RangeMode::Auto ? "AUTO" : reading.range == dmm::RangeMode::Manual ? "MAN" : "";
+        if (const double scale = dmm::Ranges::fullScale(reading); scale > 0)
+            MeterText::spaced(scale, reading.primary.quantity, out.range, sizeof out.range);
+    }
+    const auto state = MeterText::state(reading);
+    if (state != DataStatus::Ok) {
+        std::snprintf(out.digits, sizeof out.digits, "%s", MeterText::caption(state));
+    } else {
+        const char *unit = "";
+        MeterText::primary(reading, relative, relative ? context.relative->reference().si : 0, out.digits, sizeof out.digits, unit);
+#if !defined(OPENOSC_LITE)
+        if (context.currentLoop && context.loopSettings.scaledPrimary() && !out.relative &&
+            dmm::Functions::identify(reading) == dmm::Function::MilliampsDc) {
+            const auto loop = dmm::CurrentLoop::evaluate(reading, context.loopSettings);
+            out.mode = "LOOP";
+            out.symbol = FunctionSymbols::of(dmm::Function::CurrentLoop, false, context.loopSettings.zeroBased());
+            if (loop.open()) {
+                i18n::copy(out.digits, sizeof out.digits, TextId::LoopSpanOpen);
+                unit = "";
+            } else if (loop.valid() && dmm::CurrentLoop::formatNumber(loop, context.loopSettings, out.digits, sizeof out.digits)) {
+                unit = dmm::CurrentLoop::unitText(context.loopSettings);
+            }
+        }
+#endif
+        std::snprintf(out.unit, sizeof out.unit, "%s", unit);
+    }
+    host_.waveform().dmm(out);
 }
 // The generator running beside the capture; while its DAC stream loads the bus, ", ADC max /2": the
 // next captures' maximum sample rate is halved (a held record stays as it was captured). The view

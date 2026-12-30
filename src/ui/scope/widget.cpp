@@ -26,6 +26,7 @@ lv_obj_t *WaveformWidget::create(lv_obj_t *parent) {
     fadeAt_ = frozenAt_ = 0;
     pulsing_ = false; triggerMark_ = {};
     bottomInset_ = 0;
+    dmm_ = {};
     model_.reset();
     object_ = lv_obj_create(parent);
     lv_obj_remove_style_all(object_);
@@ -67,6 +68,7 @@ void WaveformWidget::colors(const Theme &theme) {
 void WaveformWidget::channelView(const plot::ChannelView &view) {
     if (palette_.view == view) return;
     palette_.view = view;
+    placeDmm();
     if (object_) lv_obj_invalidate(object_);
 }
 void WaveformWidget::roles(uint32_t trigger, uint32_t tagText, uint32_t readout) {
@@ -76,10 +78,13 @@ void WaveformWidget::roles(uint32_t trigger, uint32_t tagText, uint32_t readout)
 }
 bool WaveformWidget::configure(const plot::Options &options) {
     const bool geometryChanged = options.usesSquareGrid() != model_.options().usesSquareGrid() ||
-                                 options.mode != model_.options().mode;
+                                 options.mode != model_.options().mode || options.dmmCorner != model_.options().dmmCorner ||
+                                 options.dmmDigits != model_.options().dmmDigits ||
+                                 options.dmmSmall != model_.options().dmmSmall || options.dmmStatusBar != model_.options().dmmStatusBar;
     if (!model_.configure(options))
         return false;
     if (geometryChanged) placeLabels();
+    else placeDmm();
     if (object_)
         lv_obj_invalidate(object_);
     return true;
@@ -91,6 +96,7 @@ void WaveformWidget::filters(const plot::ChannelFilters &filters) {
 #endif
 void WaveformWidget::clear() {
     model_.clear();
+    placeDmm();
     if (object_)
         lv_obj_invalidate(object_);
 }
@@ -113,6 +119,7 @@ void WaveformWidget::trigger(scope::Channel channel, double codes) {
     // The controller passes the level with every frame. The FFT views draw no trigger marker, so only
     // a change repaints them, and a waterfall row repaints its band alone (GitHub #571).
     const bool moved = model_.triggerChannel() != channelBefore || model_.triggerLevel() != levelBefore;
+    if (model_.triggerChannel() != channelBefore) placeDmm();
     if (object_ && (moved || !model_.options().spectrumOnly()))
         lv_obj_invalidate(object_);
 }
@@ -171,7 +178,9 @@ static bool overlayLabel(lv_obj_t *label, const char *text, uint32_t color, uint
 void WaveformWidget::note(const char *text, uint32_t color) {
     if (!note_) return;
     const bool wasVisible = !lv_obj_is_hidden(note_);
-    if (overlayLabel(note_, text, color, palette_.background)) sizeNote();
+    const bool changed = overlayLabel(note_, text, color, palette_.background);
+    if (changed) sizeNote();
+    if (changed || wasVisible != bool(*text)) placeDmm();
     // Repaint a held MATH hint when the generator or zoom note takes or releases its row.
     if (wasVisible != bool(*text) && (options().showsMath() || options().showsSpectrum() ||
                                      options().mode == plot::Mode::Eye || options().cursors.time))
@@ -192,7 +201,8 @@ void WaveformWidget::sizeNote() {
 void WaveformWidget::counter(const char *text, uint32_t color) {
     if (!counter_) return;
     const bool wasVisible = !lv_obj_is_hidden(counter_);
-    overlayLabel(counter_, text, color, palette_.background);
+    const bool changed = overlayLabel(counter_, text, color, palette_.background);
+    if (changed || wasVisible != bool(*text)) placeDmm();
     // Math and eye labels move with the counter, including on a held trace.
     if (wasVisible != bool(*text) && textsBelowCounter(options())) lv_obj_invalidate(object_);
 }
@@ -205,6 +215,7 @@ bool WaveformWidget::followSensitivity(const scope::FrameMetadata &next) {
 #endif
 bool WaveformWidget::previewWindow() {
     if (!model_.previewWindow()) return false;
+    placeDmm();
     if (object_) lv_obj_invalidate(object_);
     return true;
 }
@@ -215,6 +226,7 @@ bool WaveformWidget::previewPositions(const scope::FrameMetadata *next, const sc
         const auto plot = plotArea();
         if (!model_.previewTrigger(next, trigger, lv_area_get_width(&plot), lv_area_get_height(&plot))) return false;
     }
+    placeDmm();
     if (object_) lv_obj_invalidate(object_);
     return true;
 }
@@ -227,6 +239,7 @@ void WaveformWidget::setFrame(const scope::FrameView &frame) {
     model_.project(frame, plot::PlotFrame::plotWidth(lv_obj_get_width(object_)),
                    plot::PlotFrame::plotHeight(lv_obj_get_height(object_)),
                    held_ ? frozenAt_ : lv_tick_get(), held_ ? nullptr : cache_);
+    if (dirty || before != model_.statistics().projections) placeDmm();
 #if defined(OPENOSC_LITE)
     if (dirty || model_.needsFrame() || before != model_.statistics().projections) lv_obj_invalidate(object_);
 #else
@@ -295,6 +308,7 @@ void WaveformWidget::clearHistory() {
 void WaveformWidget::bottomInset(uint8_t height) {
     if (bottomInset_ == height) return;
     bottomInset_ = height;
+    placeDmm();
     if (object_) lv_obj_invalidate(object_);
 }
 lv_area_t WaveformWidget::plotArea() const {
@@ -312,6 +326,64 @@ void WaveformWidget::placeLabels() {
     const int right = options().showsSpectrum() ? 0 : NotePlotRight;
     lv_obj_align(note_, LV_ALIGN_TOP_RIGHT, area.x2 - frame.x2 - right, top - 1 + noteTop(options()));
     lv_obj_align(counter_, LV_ALIGN_TOP_LEFT, left, top);
+    placeDmm();
+}
+void WaveformWidget::dmm(const plot::DmmReadout &reading) {
+    if (!object_) return;
+    const bool visible = dmm_.visible();
+    dmm_.update(object_, reading);
+    if (!visible) placeDmm();
+}
+void WaveformWidget::hideDmm() {
+    if (!dmm_.visible()) return;
+    dmm_.hide();
+    lv_obj_invalidate(object_); // Release the reserved annotation row on a held trace too.
+}
+void WaveformWidget::placeDmm() {
+    if (!dmm_.visible()) return;
+    const auto &o = options();
+    dmm_.configure(o.dmmSmall, o.dmmStatusBar, o.dmmDigits, o.dmmAlignRight);
+    const int w = plot::DmmOverlay::width(o.dmmSmall, o.dmmStatusBar, o.dmmDigits);
+    const int h = plot::DmmOverlay::height(o.dmmSmall, o.dmmStatusBar);
+    lv_area_t frame;
+    lv_obj_get_coords(object_, &frame);
+    const auto area = plot::Painter::plotArea(frame, o);
+    const int width = lv_area_get_width(&area), height = lv_area_get_height(&area);
+    using Corner = plot::DmmCorner;
+    const bool left = o.dmmCorner == Corner::TopLeft || o.dmmCorner == Corner::BottomLeft;
+    const bool top = o.dmmCorner == Corner::TopLeft || o.dmmCorner == Corner::TopRight;
+    int y = top ? 0 : height - h - bottomInset_;
+    if (top) {
+        // Reserve only the parts of the top row that reach this corner.
+        const int noteRight = o.showsSpectrum() ? 0 : NotePlotRight;
+        if (!lv_obj_is_hidden(note_) && (!left || w + noteRight + lv_obj_get_style_width(note_, LV_PART_MAIN) > width))
+            y = noteTop(o) + lv_font_get_line_height(ui::Elements::font(12)) + 1;
+        if (!lv_obj_is_hidden(counter_) && (left || w + 5 + ui::Elements::textWidth(lv_label_get_text(counter_), 14) > width))
+            y = std::max(y, int(lv_font_get_line_height(ui::Elements::font(14))) + 2);
+        if (model_.triggerMarkersVisible() && model_.triggerPlaced()) {
+            const int distance = left ? model_.triggerX() : width - 1 - model_.triggerX();
+            if (distance < w + 4) y = std::max(y, plot::PlotFrame::TriggerHeight + 1);
+        }
+        if (!left && model_.hasFrame()) {
+            if (o.mode == plot::Mode::XY) y = std::max(y, 18);
+            if (o.timeView()) {
+                const auto &traces = model_.storage().traces;
+                for (unsigned c = 0; c < 2; ++c) if (traces[c].enabled) {
+                    if (traces[c].clippedTop) y = std::max(y, 14);
+                    if (traces[c].adcClipped) y = std::max(y, 28 + 14 * int(palette_.view.slot(c)));
+                }
+                if (o.showsMath() && traces[plot::MathView::TraceIndex].clippedTop) y = std::max(y, 14);
+            }
+        }
+    }
+    // Anchor to the fitted reticle. The side margins belong to the channel and trigger markers.
+    const int x = (left ? area.x1 : area.x2 + 1 - w) - frame.x1;
+    y += area.y1 - frame.y1;
+    auto *box = dmm_.object();
+    if (lv_obj_get_style_x(box, LV_PART_MAIN) != x || lv_obj_get_style_y(box, LV_PART_MAIN) != y) {
+        lv_obj_set_pos(box, x, y);
+        lv_obj_invalidate(object_); // Other annotations can use the vacated rows.
+    }
 }
 void WaveformWidget::draw(lv_event_t *event) {
     auto &self = *static_cast<WaveformWidget *>(lv_event_get_user_data(event));
@@ -320,9 +392,17 @@ void WaveformWidget::draw(lv_event_t *event) {
     int counterHeight = 0;
     if (textsBelowCounter(self.options()) && self.counter_ && !lv_obj_is_hidden(self.counter_))
         counterHeight = lv_obj_get_height(self.counter_);
-    const int noteHeight = self.note_ && !lv_obj_is_hidden(self.note_) ? noteTop(self.options()) + lv_obj_get_height(self.note_) : 0;
+    int noteHeight = self.note_ && !lv_obj_is_hidden(self.note_) ? noteTop(self.options()) + lv_obj_get_height(self.note_) : 0;
+    // Keep painter labels (MATH, scales, filters and cursors) clear of the DMM, without resizing the grid.
+    auto bottom = self.bottomInset_;
+    if (self.dmm_.visible()) {
+        if (self.options().dmmCorner < plot::DmmCorner::BottomLeft)
+            noteHeight = std::max(noteHeight, int(lv_obj_get_y(self.dmm_.object()) + lv_obj_get_height(self.dmm_.object()) + 1 -
+                                                  (self.plotArea().y1 - area.y1)));
+        else bottom += lv_obj_get_height(self.dmm_.object()) + 2;
+    }
     plot::Painter(lv_event_get_layer(event), area, self.model_, self.palette_, self.inlineScales_, self.triggerMark_,
-                  counterHeight, noteHeight, self.bottomInset_).draw();
+                  counterHeight, noteHeight, bottom).draw();
 }
 void WaveformWidget::cover(lv_event_t *event) {
     auto *info = static_cast<lv_cover_check_info_t *>(lv_event_get_param(event));
@@ -342,9 +422,10 @@ void WaveformWidget::cover(lv_event_t *event) {
 }
 void WaveformWidget::geometry(lv_event_t *event) {
     auto &self = *static_cast<WaveformWidget *>(lv_event_get_user_data(event));
-    if (lv_event_get_code(event) == LV_EVENT_DELETE)
+    if (lv_event_get_code(event) == LV_EVENT_DELETE) {
         self.object_ = self.note_ = self.counter_ = nullptr;
-    else {
+        self.dmm_ = {};
+    } else {
         self.model_.clear();
         self.placeLabels();
         lv_obj_invalidate(self.object_);

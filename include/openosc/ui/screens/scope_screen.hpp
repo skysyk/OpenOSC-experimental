@@ -8,6 +8,7 @@
 #include "openosc/ui/screens/instrument_screen.hpp"
 
 namespace openosc::ui {
+struct MeterContext;
 class ScopeScreen final : public InstrumentScreen {
 public:
     using InstrumentScreen::InstrumentScreen;
@@ -18,6 +19,7 @@ public:
     void windowChanged() { cards(); } // The plot's window moved without a new record.
     // panReverse: Settings > Display > Pan direction, for Zoom & Pan's Left/Right hint.
     void context(unsigned channel, plot::Focus focus, bool panReverse = false, bool math = false);
+    void meter(const dmm::Result &reading, bool held, DataStatus status, const MeterContext &context);
     void generator(const generator::Snapshot &output, bool captureHalved);
     // Settings > Keys & tips > Scope shortcuts > Swap CH1/CH2: the plot, footer and cards relabelled at
     // once (HOLD included).

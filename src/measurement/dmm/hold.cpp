@@ -53,23 +53,31 @@ void HoldDetector::push(const Signature &signature, int64_t counts, uint64_t tim
 // The newest readings back to the first one that is at least the stable time older than the newest
 // with at least the minimum readings in between: all within the band, the newest no further than half the band from that first one (a
 // drift spans the band, a plateau does not). Earlier readings are outside the window.
-bool HoldDetector::stable() const {
-    if (!size_) return false;
+uint8_t HoldDetector::stability() const {
     const Point &last = ring_[head_];
     const uint64_t span = uint64_t(settings_.stableMs) * 1000;
     int64_t low = last.counts, high = last.counts;
+    unsigned samples = 0;
+    uint64_t elapsed = 0;
     for (unsigned n = 1; n <= size_; ++n) {
         const Point &p = ring_[(head_ + Capacity - (n - 1)) % Capacity];
         if (p.counts < low) low = p.counts;
         if (p.counts > high) high = p.counts;
         const int64_t band = settings_.bandDigits;
-        if (high - low > band) return false;
-        if (last.timeUs - p.timeUs >= span && n >= settings_.minReadings) {
+        if (high - low > band) break;
+        samples = n;
+        elapsed = last.timeUs - p.timeUs;
+        if (elapsed >= span && n >= settings_.minReadings) {
             const int64_t drift = last.counts > p.counts ? last.counts - p.counts : p.counts - last.counts;
-            return 2 * drift <= band;
+            return 2 * drift <= band ? 100 : 0;
         }
     }
-    return false; // Not yet the stable time and the minimum readings.
+    // Only the newest contiguous in-band samples count. A first sample starts the clock.
+    // A quiet input cannot earn time between packets, nor can a burst replace elapsed time.
+    if (samples < 2) return 0;
+    const unsigned time = elapsed >= span ? 100 : unsigned(elapsed * 100 / span);
+    const unsigned count = (samples - 1) * 100 / (settings_.minReadings - 1);
+    return uint8_t(time < count ? time : count);
 }
 // Auto: overload, no reading or a value further than the rearm threshold from the snapshot, in the
 // coarser of the two digits (a range change alone, the same value on another scale, is no departure).
@@ -134,7 +142,8 @@ void HoldDetector::observe(const Result &result, const Context &context) {
     case Phase::Waiting:
         if (repeatedTime) break;
         push(signature, counts, timeUs);
-        if (stable()) capture(result, signature, quantum);
+        settled_ = stability();
+        if (settled_ == 100) capture(result, signature, quantum);
         break;
     case Phase::Held:
         // Delayed, Stable: one snapshot until HOLD or an explicit change. Auto: left by more than the
@@ -155,6 +164,16 @@ uint32_t HoldDetector::remainingMs(uint64_t nowUs) const {
     if (phase_ != Phase::Delay || nowUs < armedUs_) return phase_ == Phase::Delay ? settings_.delayMs : 0;
     const uint64_t elapsed = (nowUs - armedUs_) / 1000;
     return elapsed >= settings_.delayMs ? 0 : uint32_t(settings_.delayMs - elapsed);
+}
+HoldProgress HoldDetector::progress(uint64_t nowUs) const {
+    if (phase_ == Phase::Delay) {
+        const auto ms = remainingMs(nowUs);
+        // After expiry the first valid packet is still required. Show the armed state again.
+        return {uint8_t(ms ? (ms * 100 + settings_.delayMs - 1) / settings_.delayMs : 100), false};
+    }
+    if (phase_ == Phase::Waiting)
+        return {uint8_t(size_ < 2 ? 100 : 100 - settled_), false};
+    return {0, phase_ == Phase::Held && settings_.mode == HoldMode::Auto};
 }
 void HoldDetector::indicator(uint64_t nowUs, char *output, size_t capacity) const {
     if (!output || !capacity) return;

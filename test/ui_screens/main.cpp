@@ -22,6 +22,7 @@
 #include "openosc/platform/input.hpp"
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/components/menu_row.hpp"
+#include "openosc/ui/components/parameter_bar.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/components/tube_digits.hpp"
 #include "openosc/ui/editors/decoder_properties.hpp"
@@ -1303,6 +1304,435 @@ int main(int argc, char **argv) {
         view.capture(frame, false, 0, DataStatus::Ok);
         view.generatorActive(true);
         shot(display);
+        {
+            auto &wave = view.waveform();
+            const auto original = wave.options();
+            auto placement = original;
+            dmm::Result input;
+            input.kind = dmm::Kind::Dc;
+            input.range = dmm::RangeMode::Auto;
+            input.primary = {1.2345, Quantity::Voltage, DataStatus::Ok};
+            input.decimals = 4;
+            std::strcpy(input.mainText, "1.2345");
+            std::strcpy(input.unit, "V");
+            ui::MeterContext context;
+            view.scopeMeter(input, false, DataStatus::Ok, context);
+            const auto &overlay = wave.dmm();
+            const auto &shown = overlay.reading();
+            if (!overlay.visible() || !view.traceDrawn() || std::strcmp(shown.digits, "1.2345") ||
+                std::strcmp(shown.unit, "V") || std::strcmp(shown.mode, "DC") || std::strcmp(shown.ranging, "AUTO") ||
+                std::strcmp(shown.range, OPENOSC_BOARD == 703 ? "2.5 V" : "6.6 V")) return 1;
+            begin("scope-dmm");
+            shot(display);
+            // The live warning mark stays amber on every meter palette, including under HOLD.
+            auto mains = input;
+            mains.primary.si = 120;
+            mains.decimals = 2;
+            std::strcpy(mains.mainText, "120.00");
+            auto warningContext = context;
+            warningContext.voltageWarning = true;
+            for (unsigned i = 0; i < ColorCatalog::Swatches; ++i) {
+                warningContext.warningColor = i;
+                view.scopeMeter(mains, i % 2, DataStatus::Ok, warningContext);
+                const auto requested = ColorCatalog::swatch(i).rgb;
+                const bool readable = ui::ParameterBar::contrast(requested, 0x101f2e) >= ui::ParameterBar::MinimumContrast;
+                if (!shown.warning || shown.color != (readable ? requested : 0xffca42)) return 1;
+                if (i == ColorCatalog::Navy || i == ColorCatalog::Cyan) {
+                    begin(i == ColorCatalog::Navy ? "scope-dmm-warning-navy" : "scope-dmm-warning-cyan");
+                    shot(display);
+                    lv_area_t box{};
+                    lv_obj_get_coords(overlay.object(), &box);
+                    bool mark = false;
+                    for (int y = box.y1 + 16; y < box.y2 - 2; ++y)
+                        for (int x = box.x1 + 4; x < box.x1 + 12; ++x) {
+                            const auto pixel = front[y * 320 + x];
+                            if ((pixel >> 11) > 16 && ((pixel >> 5) & 63) > 22 && (pixel & 31) < 12) mark = true;
+                        }
+                    if (!mark) return 1;
+                }
+            }
+            view.scopeMeter(input, false, DataStatus::Ok, context);
+            for (bool small : {false, true}) for (bool bar : {true, false}) {
+                placement.dmmSmall = small;
+                placement.dmmStatusBar = bar;
+                if (!wave.configure(placement)) return 1;
+                const std::string name = std::string("scope-dmm-") + (small ? "small" : "normal") + (bar ? "" : "-compact");
+                lv_area_t live{};
+                for (bool negative : {false, true}) {
+                    auto sample = input;
+                    if (negative) {
+                        sample.range = dmm::RangeMode::Manual;
+                        sample.primary.si = -0.24999;
+                        sample.decimals = 2;
+                        std::strcpy(sample.unit, "mV");
+                        std::strcpy(sample.mainText, "-249.99");
+                    }
+                    view.scopeMeter(sample, negative, DataStatus::Ok, context);
+                    if (negative && (std::strcmp(shown.digits, "-249.99") || std::strcmp(shown.unit, "mV") ||
+                                     std::strcmp(shown.ranging, "MAN") || !shown.held)) return 1;
+                    begin((name + (negative ? "-negative" : "")).c_str());
+                    shot(display);
+                    lv_area_t box{};
+                    lv_obj_get_coords(overlay.object(), &box);
+                    const int w = lv_area_get_width(&box), h = lv_area_get_height(&box);
+                    if (!bar) {
+                        // The blue mode sign stays in the upper left on both polarities.
+                        int ink = 0;
+                        for (int y = 3; y <= (small ? 7 : 10); ++y)
+                            for (int x = 4; x <= 20; ++x) {
+                                const auto pixel = front[(box.y1 + y) * 320 + box.x1 + x];
+                                if ((pixel & 31) > 25 && (pixel >> 11) < 18) ++ink;
+                            }
+                        if (ink < 10) return 1;
+                    }
+                    if ((w | h) & 1 || w != (small ? (bar ? 80 : 84) : 120) || h != (small ? (bar ? 30 : 18) : (bar ? 42 : 28))) return 1;
+                    if (!negative) live = box;
+                    else if (box.x1 != live.x1 || box.y1 != live.y1 || box.x2 != live.x2 || box.y2 != live.y2) return 1;
+                    if (!negative) continue;
+
+                    // Only the sign should change pixels when the same reading crosses zero.
+                    const std::vector<uint16_t> minus(front, front + 320 * 240);
+                    sample.primary.si = 0.24999;
+                    std::strcpy(sample.mainText, "249.99");
+                    view.scopeMeter(sample, true, DataStatus::Ok, context);
+                    begin((name + "-positive").c_str());
+                    shot(display);
+                    int changed = 0;
+                    for (int y = box.y1; y <= box.y2; ++y)
+                        for (int x = box.x1; x <= box.x2; ++x) {
+                            const int i = y * 320 + x;
+                            if (minus[i] == front[i]) continue;
+                            if (x < box.x1 + 3 || x >= box.x1 + w / 3 || y < box.y1 + (bar ? 14 : 2)) return 1;
+                            ++changed;
+                        }
+                    if (!changed) return 1;
+                }
+                // Changing the limit re-renders a held snapshot without waiting for a new packet.
+                view.scopeMeter(input, true, DataStatus::Ok, context);
+                for (unsigned limit : {4U, 3U, 5U}) {
+                    placement.dmmDigits = limit;
+                    if (!wave.configure(placement)) return 1;
+                    const char *expected = limit == 3 ? "1.23" : limit == 4 ? "1.235" : "1.2345";
+                    if (std::strcmp(overlay.displayDigits(), expected) || std::strcmp(shown.digits, "1.2345")) return 1;
+                    begin((name + "-" + std::to_string(limit) + "-digits").c_str());
+                    shot(display);
+                    const int width = lv_obj_get_width(overlay.object());
+                    if ((width & 1) || width != plot::DmmOverlay::width(small, bar, limit) ||
+                        (limit < 5 && width >= lv_area_get_width(&live))) return 1;
+
+                    // Same setup through live AUTO range, unit and polarity changes, then HOLD.
+                    lv_area_t fixed{};
+                    lv_obj_get_coords(overlay.object(), &fixed);
+                    if (fixed.x2 != wave.plotArea().x2) return 1;
+                    // Check visible digit pixels, not the font line box (which includes descenders).
+                    if (!bar) {
+                        int first = fixed.y2, last = fixed.y1;
+                        for (int y = fixed.y1 + 2; y <= fixed.y2 - 2; ++y)
+                            for (int x = fixed.x1 + 3; x <= fixed.x2 - 3; ++x) {
+                                const auto rgb = front[y * 320 + x];
+                                if ((rgb >> 11) < 22 || ((rgb >> 5) & 63) < 45) continue;
+                                first = std::min(first, y);
+                                last = std::max(last, y);
+                            }
+                        if (first > last || std::abs((first - fixed.y1) - (fixed.y2 - last)) > 1) return 1;
+                    } else {
+                        // Both rows use the same background inside the held border.
+                        const int x = fixed.x1 + 7;
+                        if (front[(fixed.y1 + 3) * 320 + x] != front[(fixed.y2 - 2) * 320 + x]) return 1;
+                    }
+                    const auto ink = [](uint32_t color) { return lv_color_to_u16(lv_color_hex(color)); };
+                    // A shorter number keeps the last digit and unit in the same columns.
+                    const std::vector<uint16_t> full(front, front + 320 * 240);
+                    auto shortValue = shown;
+                    std::strcpy(shortValue.digits, expected + std::strlen(expected) - 1);
+                    wave.dmm(shortValue);
+                    lv_refr_now(display);
+                    const int row = fixed.y2 + 1 - plot::DmmOverlay::height(small, false);
+                    for (int y = row; y <= fixed.y2; ++y)
+                        for (int x = fixed.x2 - (small ? 19 : 28); x <= fixed.x2; ++x)
+                            if (front[y * 320 + x] != full[y * 320 + x]) return 1;
+                    if (!bar) {
+                        const int i = (fixed.y1 + (small ? 3 : 5)) * 320 + fixed.x1 + 4;
+                        if (front[i] != ink(0x67caff) || full[i] != front[i]) return 1;
+                    }
+                    // Changing alignment updates a held reading immediately, including its unit.
+                    placement.dmmAlignRight = false;
+                    if (!wave.configure(placement)) return 1;
+                    lv_refr_now(display);
+                    int firstInk = width, lastInk = 0;
+                    for (int y = row + 2; y <= fixed.y2 - 2; ++y)
+                        for (int x = 17; x < width - 6; ++x) {
+                            if (front[y * 320 + fixed.x1 + x] == ink(0x101f2e)) continue;
+                            firstInk = std::min(firstInk, x);
+                            lastInk = std::max(lastInk, x);
+                        }
+                    if (firstInk >= lastInk || std::abs(firstInk + lastInk + 1 - width) > 3) return 1;
+                    placement.dmmAlignRight = true;
+                    if (!wave.configure(placement)) return 1;
+                    // A countdown can change with no change in the displayed packet, even under HOLD.
+                    const auto checkHold = [&](dmm::HoldProgress progress, bool held, int expected) {
+                        auto active = context;
+                        active.holdProgress = progress;
+                        view.scopeMeter(input, held, DataStatus::Ok, active);
+                        lv_refr_now(display);
+                        lv_area_t box{};
+                        lv_obj_get_coords(overlay.object(), &box);
+                        if (box.x1 != fixed.x1 || box.x2 != fixed.x2 || box.y1 != fixed.y1 || box.y2 != fixed.y2) return false;
+                        const int mid = (box.x1 + box.x2 + 1) / 2;
+                        if ((front[box.y2 * 320 + mid] == ink(0xff4b52)) != held) return false;
+                        const int start = progress.autoHeld ? mid - 6 : box.x1 + 8;
+                        for (int x = box.x1 + 8; x <= box.x2 - 8; ++x) {
+                            const auto pixel = front[(box.y2 - 2) * 320 + x];
+                            if (x >= start && x < start + expected) {
+                                if (pixel != ink(progress.autoHeld ? 0x67caff : 0xffbd4d)) return false;
+                            } else if (pixel == ink(0x67caff) || pixel == ink(0xffbd4d)) return false;
+                        }
+                        return true;
+                    };
+                    if (!checkHold({100, false}, false, width - 16) || !checkHold({50, false}, false, (width - 16) / 2) ||
+                        !checkHold({0, true}, true, 12) || !checkHold({50, false}, true, (width - 16) / 2) ||
+                        !checkHold({}, true, 0) || !checkHold({}, false, 0)) return 1;
+                    if (!bar) {
+                        // Square and portrait symbols retain their proportions in the sign slot.
+                        using Sign = ui::FunctionSymbols::Symbol;
+                        const int side = small ? 5 : 9, span = small ? 9 : 11, wideHeight = small ? 5 : 7;
+                        const auto checkSign = [&](Sign symbol, int w, int h) {
+                            auto sample = shown;
+                            sample.symbol = symbol;
+                            wave.dmm(sample);
+                            lv_refr_now(display);
+                            int x1 = width, x2 = 0, y1 = 20, y2 = 0;
+                            for (int y = 2; y <= (small ? 7 : 11); ++y)
+                                for (int x = 4; x <= 20; ++x)
+                                    if (front[(fixed.y1 + y) * 320 + fixed.x1 + x] == ink(0x67caff)) {
+                                        x1 = std::min(x1, x); x2 = std::max(x2, x);
+                                        y1 = std::min(y1, y); y2 = std::max(y2, y);
+                                    }
+                            return x1 == 4 + (span - w) / 2 && x2 - x1 + 1 == w && y2 - y1 + 1 == h;
+                        };
+                        if (!checkSign(Sign::Ohm, side, side) || !checkSign(Sign::Temperature, side - 2, side) ||
+                            !checkSign(Sign::CurrentLoop, side, side) || !checkSign(Sign::VoltsAc, span, wideHeight) ||
+                            !checkSign(Sign::Capacitor, span, wideHeight) || !checkSign(Sign::Diode, span, wideHeight)) return 1;
+                    }
+                    auto checkAuto = [&](const dmm::Result &packet, const char *range) {
+                        view.scopeMeter(packet, false, DataStatus::Ok, context);
+                        lv_refr_now(display);
+                        lv_area_t box{};
+                        lv_obj_get_coords(overlay.object(), &box);
+                        return !std::strcmp(shown.ranging, "AUTO") && !std::strcmp(shown.range, range) &&
+                               box.x1 == fixed.x1 && box.x2 == fixed.x2 && box.y1 == fixed.y1 && box.y2 == fixed.y2;
+                    };
+                    auto higher = input;
+                    higher.primary.si = 24.999;
+                    higher.decimals = 3;
+                    std::strcpy(higher.mainText, "24.999");
+                    auto lower = input;
+                    lower.primary.si = -0.24999;
+                    lower.decimals = 2;
+                    std::strcpy(lower.mainText, "-249.99");
+                    std::strcpy(lower.unit, "mV");
+                    if (!checkAuto(input, OPENOSC_BOARD == 703 ? "2.5 V" : "6.6 V") ||
+                        !checkAuto(higher, OPENOSC_BOARD == 703 ? "25 V" : "66 V") ||
+                        !checkAuto(lower, OPENOSC_BOARD == 703 ? "250 mV" : "660 mV")) return 1;
+                    if (!bar) {
+                        // The minus may sit below the icon. No digits can enter the icon or its gap.
+                        for (bool right : {false, true}) {
+                            placement.dmmAlignRight = right;
+                            if (!wave.configure(placement)) return 1;
+                            lv_refr_now(display);
+                            const int iconEnd = small ? 13 : 15;
+                            for (int y = 3; y <= (small ? 6 : 11); ++y)
+                                for (int x = 4; x < iconEnd + 2; ++x) {
+                                    const auto pixel = front[(fixed.y1 + y) * 320 + fixed.x1 + x];
+                                    if (pixel != ink(0x101f2e) && (x >= iconEnd || pixel != ink(0x67caff))) return 1;
+                                }
+                        }
+                    }
+                    if (!checkAuto(input, OPENOSC_BOARD == 703 ? "2.5 V" : "6.6 V")) return 1;
+                    view.scopeMeter(input, true, DataStatus::Ok, context);
+                }
+                placement.dmmDigits = 3;
+                if (!wave.configure(placement)) return 1;
+                auto sample = input;
+                for (const auto &test : {std::make_pair("-1.2350", "-1.24"), {"-0.0049", "0.00"},
+                                         {"9.999", "10.0"}, {"99.99", "100"}, {"-999.9", "-1000"},
+                                         {"1000.0", "1000"}, {"1.2", "1.2"}}) {
+                    std::strcpy(sample.mainText, test.first);
+                    view.scopeMeter(sample, true, DataStatus::Ok, context);
+                    if (std::strcmp(overlay.displayDigits(), test.second)) return 1;
+                }
+                if (small && !bar) {
+                    // A full-scale 20 mA input can map to either signed endpoint. The unit
+                    // and sign must both survive the 70 px layout, with the original packet intact.
+                    auto loop = input;
+                    loop.primary = {0.020, Quantity::Current, DataStatus::Ok};
+                    loop.decimals = 3;
+                    std::strcpy(loop.mainText, "20.000");
+                    std::strcpy(loop.unit, "mA");
+                    auto scaled = context;
+                    scaled.currentLoop = true;
+                    scaled.loopSettings.flag(dmm::CurrentLoopSettings::ScaledPrimary, true);
+                    scaled.loopSettings.unit = dmm::LoopUnit::Cfm;
+                    for (bool right : {false, true}) {
+                        placement.dmmAlignRight = right;
+                        if (!wave.configure(placement)) return 1;
+                        for (bool negative : {false, true}) {
+                            scaled.loopSettings.highTenths = negative ? -1000000 : 1000000;
+                            view.scopeMeter(loop, negative, DataStatus::Ok, scaled);
+                            if (std::strcmp(shown.digits, negative ? "-100000.0" : "100000.0") ||
+                                std::strcmp(overlay.displayDigits(), negative ? "-100k" : "100k") ||
+                                std::strcmp(shown.unit, "CFM")) return 1;
+                            begin(negative ? "scope-dmm-loop-negative" : "scope-dmm-loop-positive");
+                            shot(display);
+                            lv_area_t box{};
+                            lv_obj_get_coords(overlay.object(), &box);
+                            if (lv_area_get_width(&box) != 70) return 1;
+                            unsigned digits = 0, unit = 0;
+                            for (int y = box.y1 + 2; y <= box.y2 - 2; ++y)
+                                for (int x = box.x1 + 15; x <= box.x2 - 3; ++x) {
+                                    const auto pixel = front[y * 320 + x];
+                                    if ((pixel >> 11) > 20 && (pixel & 31) > 20) ++digits;
+                                    if ((pixel >> 11) < 16 && (pixel & 31) > 20) ++unit;
+                                }
+                            if (digits < 15 || unit < 10) return 1;
+                        }
+                    }
+                    placement.dmmDigits = 5;
+                    if (!wave.configure(placement) || std::strcmp(overlay.displayDigits(), "-100000.0")) return 1;
+                    placement.dmmDigits = 3;
+                    if (!wave.configure(placement) || std::strcmp(overlay.displayDigits(), "-100k")) return 1;
+                    scaled.loopSettings.unit = dmm::LoopUnit::RelativeHumidity;
+                    scaled.loopSettings.highTenths = -123456;
+                    view.scopeMeter(loop, false, DataStatus::Ok, scaled);
+                    if (std::strcmp(overlay.displayDigits(), "-12.3k") || std::strcmp(shown.unit, "%RH")) return 1;
+                    begin("scope-dmm-loop-wide-unit");
+                    shot(display);
+                    // Opposite ends of the 706 mV range can produce a four-digit REL.
+                    auto rel = input;
+                    rel.primary.si = -1.31998;
+                    rel.peerRelative = true;
+                    rel.decimals = 2;
+                    std::strcpy(rel.mainText, "-1319.98");
+                    std::strcpy(rel.unit, "mV");
+                    auto warning = context;
+                    warning.voltageWarning = true;
+                    view.scopeMeter(rel, true, DataStatus::Ok, warning);
+                    if (std::strcmp(overlay.displayDigits(), "-1320") || !shown.relative || !shown.warning) return 1;
+                    begin("scope-dmm-small-compact-relative");
+                    shot(display);
+                }
+                sample.primary.status = DataStatus::Overload;
+                view.scopeMeter(sample, false, DataStatus::Overload, context);
+                if (std::strcmp(overlay.displayDigits(), "OL")) return 1;
+                if (small && bar) {
+                    auto cap = input;
+                    cap.kind = dmm::Kind::Capacitance;
+                    cap.primary = {0.008765, Quantity::Capacitance, DataStatus::Ok};
+                    cap.decimals = 3;
+                    std::strcpy(cap.mainText, "8.765");
+                    std::strcpy(cap.unit, "mF");
+                    view.scopeMeter(cap, false, DataStatus::Ok, context);
+                    if (std::strcmp(shown.mode, "CAP") || std::strcmp(shown.range, "9.999 mF")) return 1;
+                    begin("scope-dmm-small-capacitance");
+                    shot(display);
+                    // The left end of the status bar must still show the mode in blue.
+                    lv_obj_get_coords(overlay.object(), &live);
+                    bool sawMode = false;
+                    for (int y = live.y1 + 3; y < live.y1 + 13; ++y)
+                        for (int x = live.x1 + 4; x < live.x1 + 20; ++x)
+                            if ((front[y * 320 + x] & 31) > 20) sawMode = true;
+                    if (!sawMode) return 1;
+                }
+                placement.dmmDigits = plot::Options::MaxDmmDigits;
+            }
+            placement = original;
+            placement.showTrigger = false;
+            placement.showZero = false;
+            view.scopeMeter(input, false, DataStatus::Ok, context);
+            auto overlayBox = [&]() {
+                lv_obj_update_layout(overlay.object());
+                lv_area_t box{};
+                lv_obj_get_coords(overlay.object(), &box);
+                return box;
+            };
+            // The DMM follows the fitted reticle even with both marker margins empty.
+            for (bool square : {false, true}) {
+                placement.squareGrid = square;
+                for (unsigned corner = 0; corner < unsigned(plot::DmmCorner::Count); ++corner) {
+                    placement.dmmCorner = plot::DmmCorner(corner);
+                    if (!wave.configure(placement)) return 1;
+                    const auto box = overlayBox();
+                    const auto area = wave.plotArea();
+                    if ((corner % 2 ? box.x2 != area.x2 : box.x1 != area.x1) ||
+                        (corner < 2 ? box.y1 != area.y1 : box.y2 != area.y2)) return 1;
+                    if (corner < 2) {
+                        if (corner) wave.counter("1.234 MHz", 0xfacc15);
+                        else wave.note("GEN 1 kHz", 0xfb923c);
+                        if (overlayBox().y1 != area.y1) return 1;
+                        wave.counter("", 0);
+                        wave.note("", 0);
+                    } else {
+                        wave.bottomInset(18);
+                        if (overlayBox().y2 != area.y2 - 18) return 1;
+                        wave.bottomInset(0);
+                    }
+                }
+            }
+            placement = original;
+            wave.counter("1.234 MHz", 0xfacc15);
+            wave.note("GEN 1 kHz", 0xfb923c);
+            for (unsigned corner = 0; corner < unsigned(plot::DmmCorner::Count); ++corner) {
+                placement.dmmCorner = plot::DmmCorner(corner);
+                if (!wave.configure(placement)) return 1;
+                begin(("scope-dmm-" + std::to_string(corner)).c_str());
+                shot(display);
+                const auto area = wave.plotArea();
+                lv_area_t box{};
+                lv_obj_get_coords(overlay.object(), &box);
+                if (!visible(overlay.object()) || (corner % 2 ? box.x2 != area.x2 : box.x1 != area.x1) ||
+                    box.y1 < area.y1 + 16 || box.y2 > area.y2 ||
+                    (box.y1 + box.y2 > area.y1 + area.y2) != (corner >= 2)) {
+                    std::printf("Scope+DMM corner %u outside expected position\n", corner);
+                    return 1;
+                }
+            }
+            view.scopeMeter(input, false, DataStatus::Stale, context);
+            if (std::strcmp(shown.digits, tr(TextId::MeterStale))) return 1;
+            dmm::RelativeReading relative;
+            relative.capture(input);
+            context.relative = &relative;
+            context.voltageWarning = true;
+            input.primary.si = 2.2345;
+            view.scopeMeter(input, true, DataStatus::Ok, context);
+            if (std::strcmp(shown.digits, "1.0000") || !shown.warning || !shown.relative || !shown.held) return 1;
+            begin("scope-dmm-held");
+            shot(display);
+            placement.dmmCorner = plot::DmmCorner::TopRight;
+            placement.squareGrid = true;
+            if (!wave.configure(placement)) return 1;
+            view.capture(frame, false, 0, DataStatus::Ok);
+            input.kind = dmm::Kind::Ac;
+            input.primary.si = -1.2345;
+            std::strcpy(input.mainText, "-1.2345");
+            input.peerRelative = true;
+            view.scopeMeter(input, true, DataStatus::Stale, context);
+            if (!shown.relative || !shown.held || std::strcmp(shown.link, tr(TextId::MeterStale))) return 1;
+            begin("scope-dmm-stale");
+            shot(display);
+            input.peerRelative = false;
+            context.selecting = dmm::Function::Resistance;
+            view.scopeMeter(input, false, DataStatus::Ok, context);
+            if (!shown.warning || std::strcmp(shown.digits, "---")) return 1;
+            input.primary.status = DataStatus::Overload;
+            view.scopeMeter(input, false, DataStatus::Overload, {});
+            if (std::strcmp(shown.digits, "OL")) return 1;
+            wave.hideDmm();
+            if (overlay.visible()) return 1;
+            wave.counter("", 0);
+            wave.note("", 0);
+            wave.configure(original);
+            view.capture(frame, false, 0, DataStatus::Ok);
+        }
         begin("scope-trigger");
         ui::TriggerEditor trigger;
         trigger.calibration(metadata);
@@ -1346,6 +1776,10 @@ int main(int argc, char **argv) {
         ui::ScopeActions actions;
         using AnalyzePage = ui::AnalyzeMenu::Page;
         panel("analyze", ui::AnalyzeMenu(actions, AnalyzePage::Root));
+        ui::ScopeActions dual(view.waveform().options(), true, true, true);
+        panel("scope-dmm-menu", ui::AnalyzeMenu(dual, AnalyzePage::ScopeDmm));
+        if (!dual.choose(ui::ScopeActions::TextAlign, 0)) return 1;
+        panel("scope-dmm-menu-center", ui::AnalyzeMenu(dual, AnalyzePage::ScopeDmm));
         panel("analyze-save", ui::AnalyzeMenu(actions, AnalyzePage::Save));
         panel("analyze-position", ui::AnalyzeMenu(actions, AnalyzePage::Position));
         fresh();

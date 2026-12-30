@@ -55,6 +55,11 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
     root["show_scale"] = o.showScale;
     if (!o.showGeneratorDetails) root["show_generator_details"] = false;
     root["grid_brightness"] = o.gridBrightness;
+    if (o.dmmCorner != plot::DmmCorner::TopRight) root["dmm_corner"] = DmmCorners[unsigned(o.dmmCorner)];
+    if (o.dmmDigits != plot::Options::MaxDmmDigits) root["dmm_digits"] = unsigned(o.dmmDigits);
+    if (o.dmmSmall) root["dmm_small"] = true;
+    if (!o.dmmAlignRight) root["dmm_align_right"] = false;
+    if (!o.dmmStatusBar) root["dmm_status_bar"] = false;
     if (o.squareGrid) root["square_grid"] = true; // GitHub #223: older themes and firmware read 10 x 8.
 #if !defined(OPENOSC_LITE)
     auto spectrum=root.createNestedObject("fft");

@@ -14,6 +14,7 @@ LV_FONT_DECLARE(openosc_mono_24);
 LV_FONT_DECLARE(openosc_numeric_32);
 LV_FONT_DECLARE(openosc_numeric_40);
 LV_FONT_DECLARE(openosc_numeric_56);
+LV_FONT_DECLARE(openosc_ibm_9); // Compact instrument abbreviations, range units and digits.
 LV_FONT_DECLARE(openosc_ibm_52);
 LV_FONT_DECLARE(openosc_ibm_64);
 LV_FONT_DECLARE(openosc_ibm_72);

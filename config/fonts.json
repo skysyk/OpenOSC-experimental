@@ -36,6 +36,13 @@
           "wdth": 100
         },
         {
+          "name": "ibm_9",
+          "size": 9,
+          "wght": 550,
+          "wdth": 75,
+          "symbols": " !+-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZkmunpµΩ"
+        },
+        {
           "name": "ibm_52",
           "compress": true,
           "size": 52,

@@ -26,6 +26,8 @@ private:
         "notch50", "notch60", "average"};
     static_assert(sizeof MathNames / sizeof *MathNames == unsigned(plot::Math::Count));
 #endif
+    static constexpr const char *DmmCorners[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
+    static_assert(sizeof DmmCorners / sizeof *DmmCorners == unsigned(plot::DmmCorner::Count));
     static constexpr const char *DelayLabels[] = {"off", "auto", "always"};
     static_assert(sizeof DelayLabels / sizeof *DelayLabels == unsigned(plot::DelayLabel::Count));
 #if !defined(OPENOSC_LITE)

@@ -168,6 +168,7 @@ outcome. Buffers that had to shorten a formatted text are counted too.
 | `hangul_12`, `hangul_14`, `hangul_24` (Noto Sans KR) | Fallback of `cjk_*` | The Hangul syllables of the locales |
 | `arabic_12`, `arabic_14`, `arabic_24` (Vazirmatn) | Fallback of `hangul_*` | The presentation forms and punctuation of the shaped Persian texts |
 | `arrows_12` | Menu down arrow before `cjk_12` | U+2193 |
+| `ibm_9` (IBM Plex Sans) | Small DMM overlay status and flags | Instrument abbreviations, digits and range symbols. Translated messages use `ui_11c`. |
 
 Each face keeps the line height and baseline of its ASCII set, so English layouts do not move. All
 fonts are 4 bits per pixel. The text and digit faces from 24 px up are RLE-compressed (`LV_USE_FONT_COMPRESSED`,

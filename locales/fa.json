@@ -91,6 +91,22 @@
         "analyze_decoder": {
             "full": "دیکودر"
         },
+        "scope_dmm_mode": "Scope+DMM",
+        "dmm_overlay": "نمایش DMM",
+        "overlay_position": "موقعیت نمایش",
+        "overlay_digit_limit": "تعداد ارقام",
+        "overlay_text_size": "اندازه متن",
+        "overlay_text_align": "تراز متن",
+        "overlay_align_center": "وسط",
+        "overlay_align_right": "راست",
+        "overlay_text_small": "کوچک",
+        "overlay_text_normal": "عادی",
+        "at_startup": "هنگام شروع",
+        "top_left": "بالا چپ",
+        "top_right": "بالا راست",
+        "bottom_left": "پایین چپ",
+        "bottom_right": "پایین راست",
+        "scope_dmm_unavailable": "حالت Scope+DMM در دسترس نیست",
         "analyze_display": {
             "full": "نمایش"
         },

@@ -66,6 +66,77 @@ reduction setting still applies.
 
 To browse saved waveforms, open **Settings → Files & USB → Waveforms**.
 
+### Scope+DMM
+
+Open **Analyze → Scope+DMM** and turn **DMM overlay** on. The meter starts in
+its saved function. Check the function and input jacks before connecting leads.
+The number is measured at the DMM inputs, independently of CH1 and CH2.
+
+- **Overlay position** selects any of the four plot corners. The default is **Top right**.
+  The overlay aligns with the left or right edge of the scope grid, leaving
+  the side margins clear for channel and trigger markers. It shifts vertically
+  to clear labels, the trigger time marker and the decoder strip.
+- **Text size** selects **Normal** (default) or **Small**. Both use the same
+  IBM Plex Sans family as the rest of the UI and reserve space for a minus sign.
+  Longer readings can use smaller digits inside the same fixed border.
+- **Text align** places the reading and unit together. **Right** (default)
+  keeps the unit at the right edge as the value changes. **Center** centers
+  them in the available space, leaving the mode icon clear.
+- **Digit limit** defaults to **MAX**, which keeps the meter's own precision for
+  each function and range. The ZT703S (25,000 counts) and ZT706S (66,000 counts)
+  both have up to five digits. Choose **4** or **3** for a narrower overlay.
+  For example, a reading of −1.2345 V appears as −1.235 V or −1.23 V.
+  The sign and decimal point do not count. The overlay rounds fractional
+  digits and keeps the whole number whenever it fits. If the value and unit
+  are still too wide at the smallest font size, the overlay uses engineering
+  notation. For example, −100000 CFM appears as −100k CFM.
+  The DMM screen, logs and SCPI readings keep their original precision.
+- **Status bar** shows the DMM function, AUTO or MAN and the detected range
+  when available. Turn it off for a shorter overlay with a blue function symbol
+  fixed in the top left. In both text sizes, the minus sign can sit below
+  the symbol. The digits stay to its right. The scope's own status bar stays visible.
+- The device saves the position, text size, alignment, digit limit and status bar
+  setting even when the DMM overlay is off.
+- **At startup** defaults to **Off**. Choose **Restore last** to remember whether
+  Scope+DMM mode was on or off, including changes made with `SYST:PAR`.
+- Tap **MODE** to adjust the function or range on the DMM screen. Tap again to
+  return to Scope. Both instruments continue measuring across screen changes.
+- **HOLD** acts on the current screen. A red border marks a held DMM reading,
+  even with the status bar off. **REL** indicates a relative reading. The
+  amber voltage warning **!** follows the live input even while a reading is held.
+  The digits use the selected warning color when it is legible on the dark
+  overlay and fall back to amber otherwise.
+
+On full firmware, choose **MENU → Hold** on the DMM screen, press **HOLD**
+to arm the selected mode, then tap **MODE** to return to Scope. The line
+inside the lower edge of the DMM overlay works with either status bar setting.
+
+- **Delayed** shrinks the amber line as the delay expires. If the meter still
+  needs a valid reading, the full amber line returns until one arrives.
+- **Stable** and **Auto** shrink the line as fresh readings meet both the
+  stable time and minimum reading count. A full amber line means the meter
+  is waiting for a qualifying reading. A jump outside the band restarts it.
+- A red border marks the captured reading. In **Auto**, a short blue dash
+  shows the meter remains armed. When it starts looking for the next stable
+  reading, the amber line returns and the previous reading keeps its red border.
+
+Only **Text size**, **Digit limit** and **Status bar** set the overlay dimensions.
+The size stays fixed during live readings, HOLD and auto-ranging, including
+when the sign or unit changes.
+
+| Text size | Digit limit | Status bar on | Status bar off |
+|---|---|---|---|
+| Normal | MAX | 120 × 42 px | 120 × 28 px |
+| Normal | 4 | 106 × 42 px | 106 × 28 px |
+| Normal | 3 | 92 × 42 px | 92 × 28 px |
+| Small | MAX | 80 × 30 px | 84 × 18 px |
+| Small | 4 | 78 × 30 px | 76 × 18 px |
+| Small | 3 | 76 × 30 px | 70 × 18 px |
+
+Turn **DMM overlay** off to return to Scope alone. This also ends any active
+DMM logging session. See [SCPI parallel operation](SCPI_DESKTOP.md#scope-dmm-and-generator-together)
+for the USB profile behavior.
+
 ## Multimeter and generator
 
 From the DMM screen press **MENU**, **F1**, **MENU** to open [Session log](DMM_SESSION_LOGGING.md).

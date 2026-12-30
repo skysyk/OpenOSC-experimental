@@ -267,7 +267,8 @@ bool Engine::common(const Command &c) {
         if (c.query) reply("%u", unsigned(backend_.parallel()));
         else {
             bool value;
-            if (boolean(c, value) && value != backend_.parallel()) {
+            // Even a repeated setting can update Restore last after a settings reload.
+            if (boolean(c, value)) {
                 if (!backend_.parallel(value)) error(-221);
                 else followParallel();
             }

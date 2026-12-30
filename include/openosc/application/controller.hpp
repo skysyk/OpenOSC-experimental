@@ -302,7 +302,7 @@ private:
     void serviceFonts(uint32_t now); // A pack that stopped reading: English, and the notice.
     bool fontsNotice_ = false; // The boot's language needed a pack it did not find.
     PreferencesResult applyDataPreferences();
-    void bootNotice(const PreferencesResult &applied); // run(): the first notice on the built view.
+    void bootNotice(const PreferencesResult &applied, bool parallelFailed); // run(): the first notice on the built view.
     // Boot only, after applyDataPreferences: Startup output Restore last (GeneratorStartup). True: started.
     bool restoreStartupOutput(const PreferencesResult &applied);
     // Boot only, after applyDataPreferences: raise the Wireless Module back to the power and Wi-Fi mode the
@@ -1070,6 +1070,7 @@ private:
     uint32_t diodeHoldAt_ = 0;
     bool diodeHoldQueued_ = false;
 #endif
+    void refreshScopeMeter();
     dmm::Function meterSelecting() const;
 #if !defined(OPENOSC_LITE)
     char lastMeterHoldWord_[16] = ""; // The hold mode's state pill word as last shown.

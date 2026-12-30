@@ -4,12 +4,28 @@
 #include "openosc/measurement/dmm/function.hpp"
 #include "openosc/measurement/dmm/result.hpp"
 #include "openosc/measurement/meter_function.hpp"
+#include "openosc/data/decimal.hpp"
+#include "openosc/ui/scope/format.hpp"
+#include "openosc/measurement/dmm/resolution.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 namespace openosc::ui {
 struct MeterText {
+    // "250 Ω", "2.5 kΩ", "60 µF": the reading's unit signs, spaced from the number.
+    static void spaced(double value, Quantity quantity, char *output, size_t capacity) {
+        static constexpr const char *units[] = {"", "V", "A", "\xce\xa9", "F", "Hz"};
+        char text[32];
+        if (!plot::Format::quantity(value, "", text, sizeof text, 6)) { std::snprintf(output, capacity, "----"); return; }
+        size_t n = std::strlen(text);
+        char prefix[3] = "";
+        if (n && std::strchr("pnumkMG", text[n - 1])) {
+            if (text[--n] == 'u') std::snprintf(prefix, sizeof prefix, "\xc2\xb5");
+            else prefix[0] = text[n];
+        }
+        std::snprintf(output, capacity, "%.*s %s%s", int(n), text, prefix, units[unsigned(quantity)]);
+    }
     // The state caption of a DMM reading (Session::status, BarReading::status), one mapping for the
     // bar, the dial and the status pill: nothing for a live value. NoReading (the DMM's blanks,
     // dashes, "--.") is the controller's own "no number yet", not an error: "NO VALUE". INVALID is
@@ -79,6 +95,27 @@ struct MeterText {
             return true;
         }
         return displayReading(result, output, capacity);
+    }
+    // Primary digits for both the DMM face and the Scope+DMM annotation, including local REL.
+    static void primary(const dmm::Result &result, bool relative, double reference, char *text, size_t capacity, const char *&shownUnit) {
+        if (!shown(result, text, capacity, shownUnit)) std::snprintf(text, capacity, "----.--");
+        if (relative && result.primary.valid()) {
+            const double measured = result.primary.si - reference;
+            // The prefixed form at the reading's quantum.
+            const auto prefix = dmm::DisplayPrefix::of(result);
+            const char *prefixed = nullptr;
+            if (prefix.format(measured, text, capacity, prefixed)) shownUnit = MeterText::unit(prefixed);
+            else {
+                NumericValue unit;
+                const double factor = UnitParser::parse("1", result.unit, unit) ? unit.si : 1;
+                std::snprintf(text, capacity, "--");
+                const unsigned decimals = dmm::Resolution::decimals(result);
+                const double value = result.primary.quantity == Quantity::Temperature
+                    ? dmm::TemperatureUnits::display(measured, result.unit, true) : measured / factor;
+                if (!Decimal::fixed(value, decimals, text, capacity)) Decimal::number(value, text, capacity, 6);
+                shownUnit = MeterText::unit(result.unit);
+            }
+        }
     }
     // Every unit the main reading can show (unit() of the packets' units and of the #168 prefixes).
     static constexpr const char *ReadingUnits[] = {"V", "mV", "uV", "A", "mA", "µA", "kA", "Ω", "kΩ", "MΩ",

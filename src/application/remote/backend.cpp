@@ -212,7 +212,11 @@ bool InstrumentBackend::meterTemperature(dmm::TemperatureSettings settings) {
 bool InstrumentBackend::setAuto(bool value) { return application_.meterCommand(application_.data_.setDmmAuto(value)); }
 bool InstrumentBackend::setRange(unsigned index) { return application_.meterCommand(application_.data_.setDmmRange(index)); }
 bool InstrumentBackend::holdMeter(bool held) { return application_.data_.holdMeter(held); }
-bool InstrumentBackend::relativeMeter(bool enabled) { return application_.data_.relativeMeter(enabled); }
+bool InstrumentBackend::relativeMeter(bool enabled) {
+    if (!application_.data_.relativeMeter(enabled)) return false;
+    application_.dataRefresh_ = true; // REL can change on a held reading without a new packet.
+    return true;
+}
 #if !defined(OPENOSC_LITE)
 scpi::MeterHold InstrumentBackend::meterHold() const {
     const auto &cycle = application_.data_.meter().holdCycle();

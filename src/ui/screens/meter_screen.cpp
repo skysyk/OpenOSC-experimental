@@ -584,24 +584,7 @@ void MeterScreen::update(const dmm::Result &result, bool held, DataStatus status
     // Statistics display shows the reading too (or its state, or HOLD): AVG is on the bar (GitHub #218).
     char text[128];
     const char *shownUnit = nullptr;
-    if (!MeterText::shown(result, text, sizeof text, shownUnit)) std::snprintf(text, sizeof text, "----.--");
-    if (relative && result.primary.valid()) {
-        const double measured = result.primary.si - reference;
-        // The prefixed form at the reading's quantum.
-        const auto prefix = dmm::DisplayPrefix::of(result);
-        const char *prefixed = nullptr;
-        if (prefix.format(measured, text, sizeof text, prefixed)) shownUnit = MeterText::unit(prefixed);
-        else {
-            NumericValue unit;
-            const double factor = UnitParser::parse("1", result.unit, unit) ? unit.si : 1;
-            std::snprintf(text, sizeof text, "--");
-            const unsigned decimals = dmm::Resolution::decimals(result);
-            const double value = result.primary.quantity == Quantity::Temperature
-                ? dmm::TemperatureUnits::display(measured, result.unit, true) : measured / factor;
-            if (!Decimal::fixed(value, decimals, text, sizeof text)) Decimal::number(value, text, sizeof text, 6);
-            shownUnit = MeterText::unit(result.unit);
-        }
-    }
+    MeterText::primary(result, relative, reference, text, sizeof text, shownUnit);
 #if !defined(OPENOSC_LITE)
     // 4-20 mA loop (GitHub #276): the mapped value, its state tag (LOW/HIGH/OPEN, NAMUR NE43 FAULT LO/
     // FAULT HI) and, with "Large digits: Scaled", the mapped value in the digits and the mA under them.

@@ -72,11 +72,12 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
 
 // The boot's first notice, the most important one. Its own frame: the texts are not on run()'s
 // stack under the main loop's deepest calls.
-[[gnu::noinline]] void ApplicationController::bootNotice(const PreferencesResult &applied) {
+[[gnu::noinline]] void ApplicationController::bootNotice(const PreferencesResult &applied, bool parallelFailed) {
     char result[128]; applied.text(result, sizeof result); // A translated AWG error and a 71-byte path.
     if (bootStart_.notice != TextId::Count) view_.notify(Tooltip::Critical, tr(bootStart_.notice), Board::milliseconds());
     else if (fs_.readOnly()) view_.notify(Tooltip::Critical, tr(TextId::MsgCheckFatRecovery), Board::milliseconds());
     else if (!applied.ok()) view_.notify(Tooltip::Critical, result,Board::milliseconds());
+    else if (parallelFailed) view_.notify(Tooltip::Critical, tr(TextId::ScopeDmmUnavailable), Board::milliseconds());
     else if (preferences_.error()) view_.notify(Tooltip::Critical, preferences_.error(), Board::milliseconds());
     else if (preferences_.repaired() && preferences_.restored()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedBackupCopyRestored), Board::milliseconds());
     else if (preferences_.repaired()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedDefaultsWritten), Board::milliseconds());
@@ -113,6 +114,9 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     // The factory record's reading is the settings' choice at boot only (Reload settings keeps it).
     const bool backend = data_.initialize(state_.mode, FactoryRecordPolicy(prefs_.scope.factoryRecordFormat));
     const auto applied = applyDataPreferences();
+    // Only at boot, before the USB engines latch their profiles. Reloading settings leaves acquisition alone.
+    const bool parallelFailed = backend && applied.mode && applied.scope && applied.meter &&
+        prefs_.parallelStartup == Preferences::ParallelStartup::RestoreOn && !setParallel(true, Board::milliseconds());
     restoreStartupOutput(applied); // After the saved settings were applied; never with refused ones.
     restoreCompanion(); // Raise the Wireless Module back to the power and Wi-Fi mode it was left in.
     BootTiming::mark(BootTiming::Data);
@@ -158,7 +162,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
         buildView();
         view_.measurement(state_);
         applyBrightness();
-        bootNotice(applied);
+        bootNotice(applied, parallelFailed);
         BootTiming::mark(BootTiming::View);
     } else { // Headless: no UI; Remote only if a profile really runs.
         boot_diagnostics.error = 2; display_.enabled(false); setRemote(true);
