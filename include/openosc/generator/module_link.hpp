@@ -34,6 +34,14 @@ public:
     // The UART stopped between frames: a frame waiting for its acknowledge goes again whole, not
     // counted as an attempt (its answer could be lost while the UART was off).
     void interrupt();
+    // Only after detaching the UART and removing power. No queued frame survives
+    // a power cycle. Leave the three inactive frame buffers in place.
+    void powerLost() {
+        state_ = State::Idle;
+        status_ = DataStatus::NoData;
+        attempts_ = 0;
+        offPending_ = wavePending_ = currentOff_ = false;
+    }
     Failure service(uint32_t now);                   // Deadlines.
     bool busy() const { return state_ != State::Idle; }
     bool offQueued() const { return offPending_ || (busy() && currentOff_); }

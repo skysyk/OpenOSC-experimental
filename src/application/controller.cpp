@@ -111,9 +111,8 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     prefs_ = preferences_.values();
     applyPreferences();
 #if OPENOSC_BOARD == 706
-    // Before initialize() can queue the initial OFF or power the frontend. Never cycle the
-    // supply on a live settings change: the module starts with a ~5 V square (#763).
-    if (!prefs_.generatorModulePower) data_.generator().inhibitAtBoot();
+    // Before initialize() can queue the initial OFF or power the frontend.
+    if (!prefs_.generatorModulePower) data_.generator().powerOff();
 #endif
     // The factory record's reading is the settings' choice at boot only (Reload settings keeps it).
     const bool backend = data_.initialize(state_.mode, FactoryRecordPolicy(prefs_.scope.factoryRecordFormat));
@@ -199,6 +198,15 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
 #endif
         data_.timeScopeCounter(view_.waveform().options().counter.timed != 0); // GitHub #173, any theme or menu change.
         data_.poll(now);
+#if OPENOSC_BOARD == 706
+        if (shutdown_ == Shutdown::None && prefs_.generatorModulePower && !data_.generator().powered()) {
+            // The module failed to acknowledge the first zero frame after confirmation.
+            prefs_.generatorModulePower = false;
+            changed(now);
+            if (state_.settingsOpen) showSettings();
+            if (uiReady_) view_.notify(Tooltip::Critical, tr(TextId::MsgGeneratorPowerFailed), now);
+        }
+#endif
         serviceShutdown(now);
         serviceBootGuard(now);
         usb.poll(now);

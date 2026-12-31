@@ -109,6 +109,25 @@ bool ApplicationController::dropEdit(uint32_t now) {
     applySettings(rows.preferences(), now);
     return true;
 }
+#if OPENOSC_BOARD == 706
+void ApplicationController::powerOffGenerator() {
+    startup_.refused(); // Drop any pending OUTP ON along with its frame.
+    data_.generator().powerOff();
+    prefs_.generatorModulePower = false;
+    prefs_.generatorLastOutput = 0;
+    dataRefresh_ = true;
+}
+void ApplicationController::powerOnGenerator(uint32_t now) {
+    // Only the affirmative row of the warning calls this. A failed UART start
+    // powers down again immediately. The main loop handles later ACK failures.
+    prefs_.generatorLastOutput = 0; // A boot-only build could have saved ON while unpowered.
+    data_.generator().powerOn();
+    prefs_.generatorModulePower = data_.generator().powered();
+    changed(now);
+    leaveConfirmation(now);
+    if (!prefs_.generatorModulePower) view_.notify(Tooltip::Critical, tr(TextId::MsgGeneratorPowerFailed), now);
+}
+#endif
 void ApplicationController::settingsKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
     using Outcome = ui::PropertyNavigator::Outcome;
@@ -159,6 +178,13 @@ void ApplicationController::settingsKeys(uint32_t keys, uint32_t now) {
         break;
     case Outcome::Changed: // A committed field; the interleave offset's edit puts it in force (not saved).
         calibrationDraft_ = rows.calibration();
+#if OPENOSC_BOARD == 706
+        if (settingsMenu_.current().action == ui::SettingsAction::GeneratorModulePower && rows.preferences().generatorModulePower) {
+            confirmOperation(ui::Confirmation(tr(TextId::SettingsGeneratorModulePower), tr(TextId::On),
+                                               tr(TextId::MsgGeneratorPowerWarning)), &ApplicationController::powerOnGenerator);
+            return;
+        }
+#endif
         if (settingsMenu_.current().action == ui::SettingsAction::InterleaveOffset) interleaveAction(ui::SettingsAction::InterleaveOffset, now);
         else applySettings(rows.preferences(), now, settingsMenu_.current().action == ui::SettingsAction::RunProfile);
         break;
@@ -216,10 +242,8 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
     prefs_.generatorReference = chosen.generatorReference;
     data_.referenceOutput(prefs_.generatorReference);
 #if OPENOSC_BOARD == 706
-    if (chosen.generatorModulePower != prefs_.generatorModulePower) {
-        prefs_.generatorModulePower = chosen.generatorModulePower;
-        view_.notify(Tooltip::Advisory, tr(TextId::MsgRestartAfterSavingToApply), now);
-    }
+    // No generic write (including SYST:SET) may bypass the on-device warning.
+    if (!chosen.generatorModulePower && prefs_.generatorModulePower) powerOffGenerator();
 #endif
     prefs_.panReverse = chosen.panReverse; prefs_.holdTime = chosen.holdTime;
     prefs_.scopeAdjustmentPopups = chosen.scopeAdjustmentPopups;

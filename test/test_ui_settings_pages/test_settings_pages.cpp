@@ -10,6 +10,7 @@
 #include "openosc/ui/editors/meter_properties.hpp"
 #include "openosc/ui/components/menu_palette.hpp"
 #include "openosc/ui/components/text_fit.hpp"
+#include "openosc/ui/components/elements.hpp"
 #include "openosc/ui/editors/property_navigator.hpp"
 #include "openosc/ui/settings/key_guide.hpp"
 #include "openosc/ui/settings/menu.hpp"
@@ -243,6 +244,13 @@ void test_every_settings_page_in_every_language() {
         ui::SettingsMenu settings;
         settings.open();
         walk(settings, prefs, palette, 0);
+#if OPENOSC_BOARD == 706
+        // The startup pulse warning must fit the confirmation panel in every locale.
+        auto policy = ui::TextPolicy::faces(ui::Elements::font(12), ui::Elements::font(11));
+        policy.wrap = policy.critical = true;
+        const auto warning = ui::TextCandidates::of(tr(TextId::MsgGeneratorPowerWarning));
+        TEST_ASSERT_TRUE_MESSAGE(ui::TextFit::choose(warning, policy, 282, 3 * 16).fits(), i18n::code(l));
+#endif
         // All four holds share the same list. Scroll it to include the longer translated actions.
         settings.open(ui::SettingsPage::ScopeKeys, ui::SettingsAction::F1Hold);
         ui::SettingsProperties shortcuts(settings, prefs, prefs.scope.runMode);

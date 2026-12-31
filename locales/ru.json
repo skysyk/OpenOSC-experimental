@@ -249,7 +249,9 @@
             "full": "Генератор при включении",
             "short": "Генератор при старте"
         },
-        "settings_generator_module_power": "Питание при запуске",
+        "settings_generator_module_power": "Питание модуля",
+        "msg_generator_power_warning": "Отсоедините GEN. При запуске возможен сигнал 5 В, 1 кГц.",
+        "msg_generator_power_failed": "Сбой запуска GEN. Питание снято.",
         "settings_generator_reference": "Опорный сигнал 1 kHz",
         "settings_battery_gain": {
             "full": "Коэффициент батареи",

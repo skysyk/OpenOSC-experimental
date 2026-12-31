@@ -21,8 +21,7 @@ void ControlLatch::holdPowerAtBoot() {
     write(board::Current::BootPowerControlWord);
 }
 
-void ControlLatch::write(uint16_t value) {
-    value = effectiveWord(value);
+void ControlLatch::apply(uint16_t value) {
     // Every shift disturbs the instrument's supply (see settle() above), so an
     // unchanged word is never resent.
     if (appliedWord == (ValidWord | value)) return;

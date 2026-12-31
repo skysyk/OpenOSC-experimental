@@ -4172,7 +4172,9 @@
         "settings_generator_layout": {
             "full": "چیدمان ژنراتور سیگنال"
         },
-        "settings_generator_module_power": "برق ماژول هنگام شروع",
+        "settings_generator_module_power": "برق ماژول",
+        "msg_generator_power_warning": "ابتدا GEN را جدا کنید. هنگام شروع ممکن است موج مربعی 5 V و 1 kHz تولید شود.",
+        "msg_generator_power_failed": "خطای شروع. برق GEN قطع شد.",
         "settings_generator_reference": {
             "full": "مرجع 1 kHz"
         },

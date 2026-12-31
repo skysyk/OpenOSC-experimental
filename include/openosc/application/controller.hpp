@@ -157,6 +157,10 @@ private:
     using ConfirmHandler=void (ApplicationController::*)(uint32_t);
     void confirmOperation(const ui::Confirmation &question,ConfirmHandler handler);
     void leaveConfirmation(uint32_t now); // Back to where the confirmation was asked from.
+#if OPENOSC_BOARD == 706
+    void powerOnGenerator(uint32_t now);
+    void powerOffGenerator();
+#endif
     void restoreSettings(uint32_t now);
     void openImages(uint32_t now);
     void showImages();

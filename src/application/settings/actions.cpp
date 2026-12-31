@@ -32,6 +32,17 @@ void ApplicationController::reloadPreferences(uint32_t now) {
     const bool pendingAwg = keepAwg && saves_.settingsPending();
 #endif
     saves_.dropSettings();
+#if OPENOSC_BOARD == 706
+    // Reload may turn the module off. Only a confirmed local action can turn it
+    // back on, even when the file predates the power setting.
+    if (prefs_.generatorModulePower && !data_.generator().powered()) {
+        prefs_.generatorModulePower = false;
+        changed(now);
+    } else if (!prefs_.generatorModulePower && data_.generator().powered()) {
+        powerOffGenerator();
+        changed(now);
+    }
+#endif
 #if !defined(OPENOSC_LITE)
     if (pendingAwg) changed(now); // Include the still-loaded table's source in the next shutdown save.
 #endif
@@ -118,6 +129,13 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
     case ui::SettingsAction::Recovery: recoveryFromSettings(now); break;
     case ui::SettingsAction::Restart: confirmShutdown(ShutdownAction::Restart); break;
     case ui::SettingsAction::RestoreSettings:
+#if OPENOSC_BOARD == 706
+        if (!prefs_.generatorModulePower) {
+            confirmOperation(ui::Confirmation(tr(TextId::MsgRestoreSettings), tr(TextId::MsgRestoreAndRestart),
+                                               tr(TextId::MsgGeneratorPowerWarning)), &ApplicationController::restoreSettings);
+            break;
+        }
+#endif
         confirmOperation(ui::Confirmation(tr(TextId::MsgRestoreSettings),tr(TextId::MsgRestoreAndRestart)),&ApplicationController::restoreSettings);
         break;
     case ui::SettingsAction::Images: openImages(now); break;

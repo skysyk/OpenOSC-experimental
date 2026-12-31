@@ -63,7 +63,7 @@ struct Preferences {
     // Status bar > Battery color (#502). Use the padding before generatorArbitraryRate.
     // Inherit keeps the current screen's text color. The low-battery warning always takes priority.
     uint8_t batteryColor = ColorValue::Inherit;
-    bool generatorModulePower = true; // ZT706S only, sampled at boot. Uses padding before generatorArbitraryRate.
+    bool generatorModulePower = true; // ZT706S only, live and saved. Uses padding before generatorArbitraryRate.
     static constexpr bool batteryColorValid(uint8_t color) { return color < ColorCatalog::Swatches || color == ColorValue::Inherit; }
     uint32_t generatorArbitraryRate = 1024000;
     bool menuLeftStep = false; // Settings > Display > Left key in menus. Uses the padding before generatorMillihertz.

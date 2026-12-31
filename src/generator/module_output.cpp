@@ -66,8 +66,9 @@ ModuleOutput::ModuleOutput(PeripheralResources &) {}
 #else
 ModuleOutput::ModuleOutput(PeripheralResources &) : banks_(tables) {}
 #endif
-void ModuleOutput::inhibitAtBoot() {
-    ControlLatch::inhibitGeneratorAtBoot(); // Boot hold already has bit 10 clear.
+bool ModuleOutput::powered() const { return !ControlLatch::generatorInhibited(); }
+void ModuleOutput::powerOff() {
+    stop(); // Detach the ISR before discarding a frame, even while transmitting.
     // Leave both UART lines high impedance to avoid feeding an unpowered module.
     __HAL_RCC_GPIOC_CLK_ENABLE();
     GPIO_InitTypeDef pins{};
@@ -75,7 +76,20 @@ void ModuleOutput::inhibitAtBoot() {
     pins.Mode = GPIO_MODE_ANALOG;
     pins.Pull = GPIO_NOPULL;
     HAL_GPIO_Init(GPIOC, &pins);
+    ControlLatch::generatorPower(false);
+    link_.powerLost();
+    recovery_.reset();
+    requested_ = reference_ = poweringUp_ = portFailed_ = false;
     applied_ = Applied::Off; // No OFF frame, ACK or retries needed, including at shutdown.
+}
+void ModuleOutput::powerOn() {
+    if (powered()) return;
+    ControlLatch::generatorPower(true);
+    poweringUp_ = true;
+    // Start the zero frame now. Neither a saved waveform nor the Scope reference
+    // may supersede it before the module answers.
+    if (!request(false)) { powerOff(); return; }
+    service();
 }
 bool ModuleOutput::start() {
     if (ControlLatch::generatorInhibited()) return false;
@@ -175,7 +189,7 @@ ModuleOutput::Commit ModuleOutput::commitArbitrary(const void *owner, unsigned p
 }
 #endif
 bool ModuleOutput::enable() {
-    if (ControlLatch::generatorInhibited()) return false;
+    if (!powered() || poweringUp_) return false;
 #if !defined(OPENOSC_LITE)
     if (settings_.arbitrary() && !banks_.loaded()) return false; // Nothing to play (after a reset).
 #endif
@@ -195,7 +209,7 @@ void ModuleOutput::requestOff() {
     if (!request(false)) { recovery_.reset(); failed(Board::milliseconds()); }
 }
 void ModuleOutput::reference(bool allowed) {
-    if (allowed == reference_ || ControlLatch::generatorInhibited()) return;
+    if (allowed == reference_ || !powered() || poweringUp_) return;
     reference_ = allowed;
     if (!requested_) requestOff();
 }
@@ -216,11 +230,16 @@ void ModuleOutput::service() {
         tail = uint8_t((tail + 1) % (sizeof wire.received / sizeof *wire.received));
         wire.tail.store(tail, std::memory_order_release);
         if (r.epoch == sentEpoch_ && !onWire_ && link_.received(r.byte)) {
+            poweringUp_ = false;
             applied_ = link_.currentOff() ? Applied::Off : Applied::On;
             recovery_.reset();
         }
     }
-    switch (link_.service(now)) {
+    const auto failure = link_.service(now);
+    // The module may still be driving its startup square. Do not leave it powered
+    // during background recovery if the initial zero exchange failed.
+    if (poweringUp_ && failure != ModuleLink::Failure::None) { powerOff(); return; }
+    switch (failure) {
     case ModuleLink::Failure::Stuck: failed(now); stop(); return;
     case ModuleLink::Failure::Timeout: failed(now); break;
     case ModuleLink::Failure::None: break;

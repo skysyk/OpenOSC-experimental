@@ -42,6 +42,9 @@ int16_t ApplicationController::remoteSetting(const char *path, const char *value
     Preferences chosen;
     bool changes = false;
     if (const auto status = SettingPaths::choose(prefs_, *setting, value, chosen, changes); status != SettingPaths::Status::Ok) return code(status);
+#if OPENOSC_BOARD == 706
+    if (chosen.generatorModulePower && !prefs_.generatorModulePower) return -221;
+#endif
     // A language rebuilds every view: an open panel's menu would go while its keys still lead to it.
     if (chosen.language != prefs_.language && panel_ != Panel::None) return -221;
     // An unconfirmed Settings edit is undone first, never applied with this: the value on what remains.

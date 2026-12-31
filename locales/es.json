@@ -327,7 +327,9 @@
             "full": "Generador al arrancar",
             "short": "Generador inicio"
         },
-        "settings_generator_module_power": "Alimentación al iniciar",
+        "settings_generator_module_power": "Alimentación módulo",
+        "msg_generator_power_warning": "Desconecte GEN. Al arrancar puede salir una onda cuadrada de 5 V y 1 kHz.",
+        "msg_generator_power_failed": "Error de inicio. GEN apagado.",
         "settings_generator_reference": {
             "full": "Referencia de 1 kHz",
             "short": "Referencia 1 kHz"

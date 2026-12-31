@@ -1,5 +1,6 @@
 #include "openosc/application/generator_startup.hpp"
 #include "openosc/platform/control_latch.hpp"
+#include "openosc/generator/module_link.hpp"
 #include "openosc/settings/preferences_json.hpp"
 #include "openosc/settings/setting_paths.hpp"
 #include "openosc/ui/settings/properties.hpp"
@@ -7,6 +8,11 @@
 #include <unity.h>
 
 using namespace openosc;
+
+// Stand in for the hardware shift register. The real write path still updates
+// the cached word and applies the board mask.
+static uint16_t latched;
+void openosc::ControlLatch::apply(uint16_t value) { latched = value; }
 
 void setUp() {}
 void tearDown() {}
@@ -63,20 +69,57 @@ void test_module_power_setting() {
 #endif
 }
 
-void test_only_the_706s_supply_bit_is_masked() {
+void test_live_power_preserves_the_latest_frontend_word() {
+    constexpr uint16_t mask = OPENOSC_BOARD == 706 ? 0x0400 : 0;
     TEST_ASSERT_FALSE(ControlLatch::generatorInhibited());
-    for (unsigned word = 0; word <= 0xffff; ++word)
-        TEST_ASSERT_EQUAL_HEX16(word, ControlLatch::effectiveWord(word));
-    ControlLatch::inhibitGeneratorAtBoot();
-    TEST_ASSERT_EQUAL(OPENOSC_BOARD == 706, ControlLatch::generatorInhibited());
-    const unsigned mask = OPENOSC_BOARD == 706 ? 0x0400 : 0;
-    for (unsigned word = 0; word <= 0xffff; ++word)
-        TEST_ASSERT_EQUAL_HEX16(word & ~mask, ControlLatch::effectiveWord(word));
+    for (unsigned word = 0; word <= 0xffff; ++word) {
+        ControlLatch::write(word);
+        TEST_ASSERT_EQUAL_HEX16(word, latched);
+        ControlLatch::generatorPower(false);
+        TEST_ASSERT_EQUAL_HEX16(word & ~mask, latched);
+        TEST_ASSERT_EQUAL(OPENOSC_BOARD == 706, ControlLatch::generatorInhibited());
+        // Range, mode or channel changes while off must survive power restoration.
+        const uint16_t changed = word ^ 0xffff;
+        ControlLatch::write(changed);
+        TEST_ASSERT_EQUAL_HEX16(changed & ~mask, latched);
+        ControlLatch::generatorPower(true);
+        TEST_ASSERT_EQUAL_HEX16(changed, latched);
+    }
 }
+
+#if OPENOSC_BOARD == 706
+void test_power_loss_discards_frames_and_late_acknowledgements() {
+    generator::ModuleLink link;
+    generator::ModuleWave::Frame wave{}, zero{};
+    wave.acknowledge = 11;
+    zero.acknowledge = 22;
+    for (unsigned phase = 0; phase < 3; ++phase) {
+        link.submit(wave);
+        if (phase > 0) link.begin(0);
+        if (phase > 1) link.sent(1);
+        link.submitOff(zero);
+        link.submit(wave);
+        link.powerLost();
+        TEST_ASSERT_FALSE(link.busy());
+        TEST_ASSERT_FALSE(link.offQueued());
+        TEST_ASSERT_FALSE(link.received(11));
+        TEST_ASSERT_EQUAL_UINT(0, link.attempts());
+        link.submitOff(zero);
+        TEST_ASSERT_EQUAL_UINT(22, link.begin(5).acknowledge);
+        link.sent(600);
+        TEST_ASSERT_FALSE(link.received(11));
+        TEST_ASSERT_TRUE(link.received(22));
+        TEST_ASSERT_FALSE(link.busy());
+    }
+}
+#endif
 
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_module_power_setting);
-    RUN_TEST(test_only_the_706s_supply_bit_is_masked);
+    RUN_TEST(test_live_power_preserves_the_latest_frontend_word);
+#if OPENOSC_BOARD == 706
+    RUN_TEST(test_power_loss_discards_frames_and_late_acknowledgements);
+#endif
     return UNITY_END();
 }

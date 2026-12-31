@@ -264,7 +264,9 @@
             "full": "Генератор при ввімкненні",
             "short": "Генератор при старті"
         },
-        "settings_generator_module_power": "Живлення при запуску",
+        "settings_generator_module_power": "Живлення модуля",
+        "msg_generator_power_warning": "Відʼєднайте GEN. При запуску можливий сигнал 5 В, 1 кГц.",
+        "msg_generator_power_failed": "Збій запуску GEN. Живлення вимкнено.",
         "settings_generator_reference": "Опорний сигнал 1 kHz",
         "settings_battery_gain": {
             "full": "Коефіцієнт батареї",

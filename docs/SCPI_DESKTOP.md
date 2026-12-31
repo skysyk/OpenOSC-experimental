@@ -181,34 +181,39 @@ started without a working display, and writes return `-221`.
 
 ### Experimental ZT706S generator power control
 
-**Settings → Device → Power → Generator → Module power at boot** defaults to **On**.
-Choose **Off** and use **Restart device** to keep the module unpowered for the entire next
-session. The setting persists until changed. The equivalent SCPI commands are
+**Settings → Device → Power → Generator → Module power** switches the supply immediately.
+The default is **On**. A normal shutdown or restart saves the choice. The ZT703S
+has no such setting.
+
+- **Off** stops the waveform, cancels any queued output and clears the last ON state
+  used by **Restore last**. OpenOSC holds latch bit 10 low and leaves PC10/PC11 high
+  impedance. The generator and Bode drive are unavailable. `OUTP ON` returns `-200`.
+- **On** opens a warning with **Cancel** selected. **Disconnect GEN first.** The module
+  can output a roughly 5 V, 1 kHz square wave as soon as power returns, even with the
+  reference disabled. Select **On** and press **MENU** to proceed, or press **F4**
+  to leave power off. Restoring defaults also enables module power at restart.
+
+After confirmation, OpenOSC immediately sends a zero waveform. The manual waveform
+stays off. Once the module acknowledges the frame, the automatic 1 kHz reference
+can resume if enabled. If the UART fails to start or the initial exchange fails
+after retries, OpenOSC cuts power again and reports the failure.
+
+SCPI can turn the module off and query the current supply setting.
 
 ```text
 SYST:SET "generator.module_power",OFF
 SYST:SET? "generator.module_power"
 ```
 
-The query reads the choice for the next boot, even before the restart. A normal
-restart or shutdown saves the choice. Reloading settings, switching modes and changing
-clock profiles do not cycle the supply. The ZT703S has no such setting.
+An SCPI request to turn the module back on returns `-221`. Use the device menu
+to confirm the warning. Reloading settings cannot turn an unpowered module on.
+The query reports the switch setting. Verify the supply voltage on the bench.
 
-While off, OpenOSC keeps latch bit 10 clear and leaves PC10/PC11 high impedance.
-The reference and startup settings are preserved but ignored, and `OUTP ON` fails
-with execution error `-200`. The generator and Bode drive are unavailable.
-
-**Disconnect the generator jack before restoring power.** Set the choice to **On**
-and restart. The module can produce a roughly 5 V, 1 kHz square wave at power-up
-before it accepts an OFF frame, even with the reference disabled. Restoring defaults
-also enables module power on the next boot.
-
-For a CH1 noise comparison, turn off the manual output, startup restore and 1 kHz
-reference for both runs. Short both inputs with BNC shorting plugs, enable both
-channels, use identical ranges and offsets, and keep the clock profile, record length
-and USB connection unchanged. Compare AC RMS and FFT peaks with module power on,
-off, then on again. The setting controls the supply switch. Verify the module rail
-on the bench to confirm that it actually loses power.
+For a CH1 noise comparison, leave GEN disconnected and turn off the manual output
+and **1 kHz reference**. Short both scope inputs with BNC shorting plugs. Use equal
+ranges and offsets and keep the clock profile, record length and USB connection
+unchanged. Compare fresh captures with module power on, off and on again. Close
+Settings and let the startup transient settle before reading AC RMS or FFT peaks.
 
 ## FFT and Bode data
 

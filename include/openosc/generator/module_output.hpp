@@ -29,7 +29,9 @@ public:
     enum class Applied : uint8_t { Unknown, Off, On };
     explicit ModuleOutput(PeripheralResources &);
     ~ModuleOutput() { stop(); }
-    void inhibitAtBoot(); // Before the first request, for the rest of this boot.
+    void powerOff();
+    void powerOn(); // After confirmation. Send zero first, cut power on failure.
+    bool powered() const;
     bool configure(const Settings &settings);   // Refuses what the module cannot do (Capabilities).
     bool enable();                              // Again after a failure: a new request.
     // OFF whenever the module may not be off: ON asked, or not acknowledged as off (the boot, after
@@ -42,7 +44,7 @@ public:
     // A confirmed reference reports the user's output as OFF.
     void reference(bool allowed);
     void service();
-    bool clockBusy() const { return !link_.suspendable(); }
+    bool clockBusy() const { return poweringUp_ || !link_.suspendable(); }
     bool suspendForClock();
     bool retime(bool enable);
     bool enabled() const { return requested_; }
@@ -100,6 +102,7 @@ private:
     Applied applied_ = Applied::Unknown;
     uint32_t sentEpoch_ = 0;            // The interrupt's TC count when the frame awaiting its ACK ended.
     bool requested_ = false, running_ = false, portFailed_ = false, onWire_ = false;
+    bool poweringUp_ = false; // Awaiting the first zero frame after a live power-on.
     bool reference_ = false;            // OFF plays the calibration reference (reference()).
 };
 } // namespace openosc::generator
