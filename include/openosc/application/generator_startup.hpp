@@ -29,6 +29,9 @@ public:
     // Whether boot turns the output on: chosen, last confirmed on, and the saved settings applied
     // (never with settings that were refused).
     static bool restores(const Preferences &prefs, bool configured) {
+#if OPENOSC_BOARD == 706
+        if (!prefs.generatorModulePower) return false;
+#endif
         return prefs.generatorStartup && prefs.generatorLastOutput && configured;
     }
 

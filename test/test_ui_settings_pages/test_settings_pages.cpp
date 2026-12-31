@@ -1194,6 +1194,13 @@ void test_diode_tones_settings_round_trip() {
     TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
     TEST_ASSERT_NULL(std::strstr(json, "\"diode_tones\""));
     settings.meter.diodeTones = true;
+    if (!board::Current::Features.diodeTones) { // ZT706S: a ZT703S file cannot turn this on.
+        TEST_ASSERT_FALSE(settings.valid());
+        const char on[] = R"({"schema":1,"multimeter":{"diode_tones":true}})";
+        TEST_ASSERT_TRUE(PreferencesJson::parse(on, sizeof on - 1, decoded));
+        TEST_ASSERT_FALSE(decoded.meter.diodeTones);
+        return;
+    }
     TEST_ASSERT_TRUE(settings.valid());
     bytes = PreferencesJson::encode(settings, json, sizeof json);
     TEST_ASSERT_NOT_NULL(std::strstr(json, "\"diode_tones\""));

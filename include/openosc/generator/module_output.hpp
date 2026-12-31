@@ -29,6 +29,7 @@ public:
     enum class Applied : uint8_t { Unknown, Off, On };
     explicit ModuleOutput(PeripheralResources &);
     ~ModuleOutput() { stop(); }
+    void inhibitAtBoot(); // Before the first request, for the rest of this boot.
     bool configure(const Settings &settings);   // Refuses what the module cannot do (Capabilities).
     bool enable();                              // Again after a failure: a new request.
     // OFF whenever the module may not be off: ON asked, or not acknowledged as off (the boot, after

@@ -110,6 +110,11 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
 [[noreturn]] OPENOSC_GD32_HOT_CODE("main") void ApplicationController::run() {
     prefs_ = preferences_.values();
     applyPreferences();
+#if OPENOSC_BOARD == 706
+    // Before initialize() can queue the initial OFF or power the frontend. Never cycle the
+    // supply on a live settings change: the module starts with a ~5 V square (#763).
+    if (!prefs_.generatorModulePower) data_.generator().inhibitAtBoot();
+#endif
     // The factory record's reading is the settings' choice at boot only (Reload settings keeps it).
     const bool backend = data_.initialize(state_.mode, FactoryRecordPolicy(prefs_.scope.factoryRecordFormat));
     const auto applied = applyDataPreferences();

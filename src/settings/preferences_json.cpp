@@ -317,6 +317,12 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         if (!generator["last_output"].is<bool>()) return false;
         candidate.generatorLastOutput=generator["last_output"].as<bool>();
     }
+#if OPENOSC_BOARD == 706
+    if (generator.containsKey("module_power")) {
+        if (!generator["module_power"].is<bool>()) return false;
+        candidate.generatorModulePower = generator["module_power"].as<bool>();
+    }
+#endif
     if (generator.containsKey("reference_output")) {
         if (!generator["reference_output"].is<bool>()) return false;
         candidate.generatorReference = generator["reference_output"].as<bool>();
@@ -446,6 +452,9 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["generator"]["startup_output"] = generatorStartups[values.generatorStartup];
     document["generator"]["last_output"] = bool(values.generatorLastOutput);
     if (!values.generatorReference) document["generator"]["reference_output"] = false;
+#if OPENOSC_BOARD == 706
+    if (!values.generatorModulePower) document["generator"]["module_power"] = false;
+#endif
 #if !defined(OPENOSC_LITE)
     arrangement(document["generator"].as<JsonObject>(), "arrangement", values.generatorArrangement);
 #endif

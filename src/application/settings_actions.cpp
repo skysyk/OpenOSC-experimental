@@ -215,6 +215,12 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
     prefs_.generatorStartup = chosen.generatorStartup; // The confirmed state is already followed.
     prefs_.generatorReference = chosen.generatorReference;
     data_.referenceOutput(prefs_.generatorReference);
+#if OPENOSC_BOARD == 706
+    if (chosen.generatorModulePower != prefs_.generatorModulePower) {
+        prefs_.generatorModulePower = chosen.generatorModulePower;
+        view_.notify(Tooltip::Advisory, tr(TextId::MsgRestartAfterSavingToApply), now);
+    }
+#endif
     prefs_.panReverse = chosen.panReverse; prefs_.holdTime = chosen.holdTime;
     prefs_.scopeAdjustmentPopups = chosen.scopeAdjustmentPopups;
     prefs_.meterAdjustmentPopups = chosen.meterAdjustmentPopups;

@@ -222,6 +222,7 @@
         "settings_wake_on_measurement": "Prebudenie pri meraní",
         "settings_power_off_hold": "Podržanie pre vypnutie",
         "settings_generator_at_startup": "Generátor pri spustení",
+        "settings_generator_module_power": "Napájanie pri štarte",
         "settings_generator_reference": "Referenčná frekvencia 1 kHz",
         "settings_battery_gain": "Zisk batérie",
         "settings_battery_offset": "Ofset batérie",

@@ -179,6 +179,37 @@ in Channel or Acquisition. In browse mode, the panel uses the new capture
 settings for subsequent edits. Settings queries remain available when a device
 started without a working display, and writes return `-221`.
 
+### Experimental ZT706S generator power control
+
+**Settings → Device → Power → Generator → Module power at boot** defaults to **On**.
+Choose **Off** and use **Restart device** to keep the module unpowered for the entire next
+session. The setting persists until changed. The equivalent SCPI commands are
+
+```text
+SYST:SET "generator.module_power",OFF
+SYST:SET? "generator.module_power"
+```
+
+The query reads the choice for the next boot, even before the restart. A normal
+restart or shutdown saves the choice. Reloading settings, switching modes and changing
+clock profiles do not cycle the supply. The ZT703S has no such setting.
+
+While off, OpenOSC keeps latch bit 10 clear and leaves PC10/PC11 high impedance.
+The reference and startup settings are preserved but ignored, and `OUTP ON` fails
+with execution error `-200`. The generator and Bode drive are unavailable.
+
+**Disconnect the generator jack before restoring power.** Set the choice to **On**
+and restart. The module can produce a roughly 5 V, 1 kHz square wave at power-up
+before it accepts an OFF frame, even with the reference disabled. Restoring defaults
+also enables module power on the next boot.
+
+For a CH1 noise comparison, turn off the manual output, startup restore and 1 kHz
+reference for both runs. Short both inputs with BNC shorting plugs, enable both
+channels, use identical ranges and offsets, and keep the clock profile, record length
+and USB connection unchanged. Compare AC RMS and FFT peaks with module power on,
+off, then on again. The setting controls the supply switch. Verify the module rail
+on the bench to confirm that it actually loses power.
+
 ## FFT and Bode data
 
 | Command | Result |

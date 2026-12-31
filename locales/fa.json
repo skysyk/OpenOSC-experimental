@@ -4172,6 +4172,7 @@
         "settings_generator_layout": {
             "full": "چیدمان ژنراتور سیگنال"
         },
+        "settings_generator_module_power": "برق ماژول هنگام شروع",
         "settings_generator_reference": {
             "full": "مرجع 1 kHz"
         },

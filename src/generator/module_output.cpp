@@ -2,6 +2,7 @@
 #if OPENOSC_BOARD == 706
 #include "openosc/generator/capabilities.hpp"
 #include "openosc/platform/board.hpp"
+#include "openosc/platform/control_latch.hpp"
 #include "openosc/platform/interrupts.hpp"
 #include <atomic>
 
@@ -65,7 +66,19 @@ ModuleOutput::ModuleOutput(PeripheralResources &) {}
 #else
 ModuleOutput::ModuleOutput(PeripheralResources &) : banks_(tables) {}
 #endif
+void ModuleOutput::inhibitAtBoot() {
+    ControlLatch::inhibitGeneratorAtBoot(); // Boot hold already has bit 10 clear.
+    // Leave both UART lines high impedance to avoid feeding an unpowered module.
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+    GPIO_InitTypeDef pins{};
+    pins.Pin = GPIO_PIN_10 | GPIO_PIN_11;
+    pins.Mode = GPIO_MODE_ANALOG;
+    pins.Pull = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOC, &pins);
+    applied_ = Applied::Off; // No OFF frame, ACK or retries needed, including at shutdown.
+}
 bool ModuleOutput::start() {
+    if (ControlLatch::generatorInhibited()) return false;
     if (running_) return true;
     __HAL_RCC_GPIOC_CLK_ENABLE();
     __HAL_RCC_USART3_CLK_ENABLE();
@@ -162,6 +175,7 @@ ModuleOutput::Commit ModuleOutput::commitArbitrary(const void *owner, unsigned p
 }
 #endif
 bool ModuleOutput::enable() {
+    if (ControlLatch::generatorInhibited()) return false;
 #if !defined(OPENOSC_LITE)
     if (settings_.arbitrary() && !banks_.loaded()) return false; // Nothing to play (after a reset).
 #endif
@@ -181,7 +195,7 @@ void ModuleOutput::requestOff() {
     if (!request(false)) { recovery_.reset(); failed(Board::milliseconds()); }
 }
 void ModuleOutput::reference(bool allowed) {
-    if (allowed == reference_) return;
+    if (allowed == reference_ || ControlLatch::generatorInhibited()) return;
     reference_ = allowed;
     if (!requested_) requestOff();
 }
