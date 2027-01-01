@@ -9,8 +9,10 @@ root = Path(env.subst("$PROJECT_DIR"))
 sys.path.insert(0, str(root / "scripts"))
 import board_config  # noqa: E402
 import boot_splash  # noqa: E402
+import firmware_version  # noqa: E402
 import generate_board_config  # noqa: E402
 import i18n  # noqa: E402
+import package_image  # noqa: E402
 import vector_table  # noqa: E402
 
 stale = generate_board_config.stale()
@@ -143,23 +145,22 @@ if image_kind == "application":
     env.BoardConfig().update("upload.maximum_size", board.max_payload)
     env.Append(LINKFLAGS=[f"-Wl,--defsym=__openosc_flash_end=0x{board.flash_end:08X}"])
     env.Append(LIBS=["m"])
-    version = (root / "VERSION").read_text().strip()
+    version = firmware_version.application_version(root)
     env.Append(CPPDEFINES=[("OPENOSC_VERSION", '\\"' + version + '\\"')])
 
     def package_application(source, target, env):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("openosc_package", root / "scripts/package_image.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
         image = Path(str(target[0]))
         vector_table.check(image.with_suffix(".elf"), image)
-        name = f"OpenOSC-Firmware-LITE-{board.name}.OSC" if lite else module.image_name(board)
-        output = image.with_name(name)
-        marked = module.add_trailer(image.read_bytes(), board)
+        name = f"OpenOSC-Firmware-LITE-{board.name}.OSC" if lite else package_image.image_name(board)
+        internal = image.with_name(name)
+        output = image.with_name(f"{internal.stem}-v{firmware_version.filename_version(version)}.OSC")
+        marked = package_image.add_trailer(image.read_bytes(), board)
         image.write_bytes(marked)
         pack = (fonts / "font_pack.bin").read_bytes() # The pack this image was compiled against.
-        resources = [(module.RESOURCE_FONTS, pack)] if pack else []
-        output.write_bytes(module.bundle(module.package(marked, version, board), resources, board))
+        resources = [(package_image.RESOURCE_FONTS, pack)] if pack else []
+        data = package_image.bundle(package_image.package(marked, version, board), resources, board)
+        internal.write_bytes(data)
+        output.write_bytes(data)
         resource = f"font pack {font_pack.file_name(pack)}" if pack else "no font pack required"
         print(f"Packaged {output.name}: {output.stat().st_size} bytes, version {version}, "
               f"{resource}")

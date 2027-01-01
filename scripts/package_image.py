@@ -107,7 +107,8 @@ def check_image(image, board):
     _, fmt, size, board_id, load, payload, crc, version = struct.unpack_from("<8s6I32s", image)
     if version[31] or b"\0" not in version:
         raise ValueError("format 1 image version is not terminated")
-    check_version(version.split(b"\0", 1)[0])
+    version = version.split(b"\0", 1)[0]
+    check_version(version)
     header = bytearray(image[:HEADER_BYTES])
     struct.pack_into("<I", header, 64, 0)
     if fmt != 1 or size != HEADER_BYTES or load != LOAD_ADDRESS or payload != len(image) - HEADER_BYTES \
@@ -116,6 +117,7 @@ def check_image(image, board):
     if board_id != board.image_board_id:
         raise ValueError(f"image is for another board, not {board.name}")
     check_payload(image[HEADER_BYTES:], board)
+    return version.decode("ascii")
 
 
 def check_resource(kind, data):
@@ -126,7 +128,7 @@ def check_resource(kind, data):
     font_pack.check(data)
 
 
-def unbundle(data, board):
+def unbundle(data, board, *, expected_version=None):
     """(image, [(kind, bytes)]) of a format 2 package for `board`, checked as Recovery checks it."""
     if len(data) < PACKAGE_HEADER_BYTES or data[:8] != PACKAGE_MAGIC:
         raise ValueError("not a format 2 package")
@@ -142,7 +144,9 @@ def unbundle(data, board):
     image = data[offset:offset + image_bytes]
     if len(image) != image_bytes or zlib.crc32(image) != image_crc:
         raise ValueError("format 2 package image CRC failed")
-    check_image(image, board)
+    version = check_image(image, board)
+    if expected_version is not None and version != expected_version:
+        raise ValueError(f"package has version {version}, expected {expected_version}")
     resources, end = [], offset + image_bytes
     for index in range(MAX_RESOURCES):
         kind, start, length, crc = RESOURCE.unpack_from(data, PACKAGE.size + index * RESOURCE.size)

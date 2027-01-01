@@ -23,6 +23,7 @@ import zlib
 
 import bin_to_ztk
 import board_config
+import firmware_version
 import i18n
 import package_image
 
@@ -215,7 +216,8 @@ def zip_file(archive, name, data):
     archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
 
 
-def build_stm32(version, staged):
+def build_stm32(application_version, staged):
+    version = firmware_version.filename_version(application_version)
     # Reuse objects between languages while keeping release builds out of the normal .pio/build.
     with TemporaryDirectory(prefix="stm32-release-", dir=ROOT / "build") as directory, \
          ZipFile(staged / f"OpenOSC-Localized-Firmware-v{version}.zip", "w") as translations:
@@ -233,7 +235,7 @@ def build_stm32(version, staged):
                 board = board_config.load(board_id)
                 firmware = build / firmware_env / package_image.image_name(board)
                 data = firmware.read_bytes()
-                _, resources = package_image.unbundle(data, board)
+                _, resources = package_image.unbundle(data, board, expected_version=application_version)
                 if bool(resources) == english_only:
                     raise ValueError(f"Unexpected font resources for {board.name}/{locale.code}")
                 if english_only:
@@ -266,13 +268,13 @@ def stage_esp(version, esp_packages, staged):
     return members
 
 
-def stage_release(version, esp_packages, release, *, esp_only=False):
+def stage_release(version, esp_packages, release, *, esp_only=False, instrument_version=None):
     output = release / "assets"
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".staging-", dir=release) as directory:
         staged = Path(directory)
         if not esp_only:
-            build_stm32(version, staged)
+            build_stm32(instrument_version or version, staged)
         # Releases before the ZIP layout staged these same generated images individually.
         legacy = stage_esp(version, esp_packages, staged)
 
@@ -341,8 +343,11 @@ def main():
     esp_packages = [(target, package(target, ESP_BUILD, version, panel=panel)) for target in targets]
     if options.esp32_only and options.release_dir is None:
         return
-    release = options.release_dir or ROOT / "build/releases" / f"v{version}"
-    stage_release(version, esp_packages, release.resolve(), esp_only=options.esp32_only)
+    # Wireless Module images use the upstream version embedded by ESP-IDF.
+    instrument_version = version if options.esp32_only else firmware_version.application_version(ROOT)
+    release = options.release_dir or ROOT / "build/releases" / f"v{firmware_version.filename_version(instrument_version)}"
+    stage_release(version, esp_packages, release.resolve(), esp_only=options.esp32_only,
+                  instrument_version=instrument_version)
 
 
 if __name__ == "__main__":
